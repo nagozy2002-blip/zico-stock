@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14130F">
+<title>مخزون مطعم زيكو</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Changa:wght@400;600;700&family=Outfit:wght@200;300;500&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#FAF8F2;--ink:#14130F;--gold:#F2B705;--gold-deep:#8A6A00;--gold-pale:#FCF3D0;--g1:#4A473E;--g2:#6F6B5E;--g3:#A9A596;--g4:#DAD6C8;--g5:#EDEADD;--err:#9B1C1C;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:Changa,"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif;font-size:16px;line-height:1.5}
+button,input,select,textarea{font:inherit;color:inherit}
+.num{font-family:Outfit,"Segoe UI",system-ui,sans-serif;font-weight:300;direction:ltr;unicode-bidi:isolate}
+#app{max-width:560px;margin:0 auto;min-height:100vh;padding-bottom:calc(92px + var(--sab))}
+.top{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--g4);padding:calc(10px + var(--sat)) 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top .t1{font-weight:700;font-size:20px}.top .t2{font-size:13px;color:var(--g2)}
+.ic{min-width:48px;min-height:48px;border:1px solid var(--g4);background:#fff;border-radius:2px;font-size:20px;cursor:pointer}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4E9F5A;margin-inline-end:6px}.dot.off{background:var(--err)}
+main{padding:16px}
+.sec{font-weight:700;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:baseline}.sec a{font-weight:400;font-size:14px;color:var(--gold-deep);cursor:pointer;text-decoration:underline}
+.panel{background:#fff;border:1px solid var(--g4);border-radius:2px;padding:14px;margin-bottom:10px}
+.ink{background:var(--ink);color:#fff;border:0;padding:18px 16px}
+.ink .sub{color:#BDB8A6;font-size:13px}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0 10px}
+.counts b{display:block;font-size:34px;line-height:1}.counts span{font-size:13px}
+.stack{display:flex;height:8px;gap:2px}.stack i{display:block;min-width:2px}
+.row{display:flex;align-items:center;gap:12px}.grow{flex:1;min-width:0}.between{justify-content:space-between}
+.muted{color:var(--g2);font-size:13px}.small{font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:2px;font-size:13px;font-weight:600;white-space:nowrap}
+.chip.none{background:var(--g5);color:var(--g2)}.sh{font-style:normal;font-size:10px}
+.card{display:block;width:100%;text-align:start;background:#fff;border:1px solid var(--g4);border-radius:2px;padding:12px 14px;margin-bottom:8px;cursor:pointer;min-height:56px}
+.card h4{margin:0;font-size:17px;font-weight:600}
+.card .q{font-size:22px;line-height:1.1}.card .u{font-size:13px;color:var(--g2)}
+.gauge{position:relative;height:16px;margin:8px 0}
+.zones{position:absolute;inset-inline:0;top:3px;height:10px;display:flex;gap:2px}.zones i{flex:1}
+.mk{position:absolute;top:0;width:4px;height:16px;background:var(--ink);border-radius:2px;box-shadow:0 0 0 2px var(--paper)}
+.mk.ghost{background:var(--paper);border:1.5px solid var(--ink);box-shadow:none}
+.gauge.mini{height:10px;margin:6px 0 0}.gauge.mini .zones{top:2px;height:6px}.gauge.mini .mk{height:10px}
+.btn{min-height:56px;padding:0 18px;border:0;border-radius:2px;background:var(--gold);color:var(--ink);font-weight:700;font-size:17px;cursor:pointer;width:100%}
+.btn:disabled{background:var(--g5);color:var(--g3);cursor:default}
+.btn.out{background:transparent;border:1px solid var(--ink)}.btn.sm{min-height:48px;width:auto;font-size:15px}
+.btn.danger{background:#fff;border:1px solid var(--err);color:var(--err)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.pill{min-height:48px;padding:0 16px;border:1px solid var(--g4);background:#fff;border-radius:2px;font-weight:600;cursor:pointer}
+.pill.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+label.f{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+.in{width:100%;min-height:52px;padding:10px 14px;background:#fff;border:1px solid var(--g4);border-radius:2px;font-size:16px}
+.in:focus{outline:0;border-color:var(--ink);border-width:1.5px}
+textarea.in{min-height:76px}
+.qty{font-size:44px;text-align:center;min-height:72px;font-family:Outfit,system-ui,sans-serif;font-weight:200;direction:ltr}
+.err{color:var(--err);font-size:14px;margin:8px 0}
+.warn{background:#FDECD6;color:#8A4B00;padding:10px 12px;border-radius:2px;font-size:14px;margin:8px 0}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--gold-pale);border:1px solid var(--gold);border-radius:2px;padding:10px 12px;margin-bottom:10px;font-size:14px}
+.bar{position:fixed;bottom:0;inset-inline:0;z-index:6;background:#fff;border-top:1px solid var(--g4);padding-bottom:var(--sab)}
+.bar div{max-width:560px;margin:0 auto;height:72px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+.bar button{border:0;background:none;height:72px;font-size:12px;color:var(--g2);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.bar button b{font-size:20px;font-weight:400}.bar button.on{color:var(--ink);font-weight:700}
+.bar button.plus b{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:300}
+.scrim{position:fixed;inset:0;background:rgba(20,19,15,.45);z-index:20}
+.sheet{position:fixed;bottom:0;inset-inline:0;max-width:560px;margin:0 auto;z-index:21;background:var(--paper);border-top:2px solid var(--ink);padding:16px 16px calc(16px + var(--sab));max-height:86vh;overflow:auto}
+.sheet h3{margin:0 0 10px}
+.toast{position:fixed;bottom:calc(92px + var(--sab));inset-inline:16px;max-width:528px;margin:0 auto;background:var(--ink);color:#fff;padding:12px 16px;border-radius:2px;z-index:30;display:none;font-size:15px}
+.toast.show{display:block}.toast{pointer-events:none}
+.back{display:flex;align-items:center;gap:10px;margin:0 0 12px}.back button{min-width:48px;min-height:48px;border:1px solid var(--g4);background:#fff;border-radius:2px;font-size:20px;cursor:pointer}
+.back h2{margin:0;font-size:20px}
+.center{text-align:center;padding:36px 12px;color:var(--g2)}
+.login{max-width:420px;margin:0 auto;padding:48px 20px}.login h1{margin:0 0 4px;font-size:30px}
+.big{font-size:56px;line-height:1}
+.kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--g5);font-size:15px}.kv:last-child{border:0}
+.tl{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;text-align:center}.tl b{display:block;font-size:22px}
+.tag{font-size:12px;border:1px solid var(--g3);padding:0 6px;border-radius:2px;color:var(--g2)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="layer"></div>
+<div id="toast" class="toast" role="status"></div>
+<script>
+'use strict';
+/* ZICO STOCK - web test client. One file, no libraries. Talks to Supabase with the user's own sign-in,
+   so row security decides what is visible. Stock is never written directly: every movement goes through
+   the database function quick_movement(), which posts through the ledger. */
+const CFG = {
+  url: 'https://ylhfvrtpkwfkidwcgmmy.supabase.co',
+  key: 'sb_publishable_9iawuhckFtDpwkrdYlD_VQ_cLg3LQn_'
+};
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => (v == null ? null : (typeof v === 'number' ? v : parseFloat(v)));
+const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+
+/* ---------- formatting ---------- */
+function fmtQty(v) {
+  if (v == null || isNaN(v)) return '0';
+  if (v === Math.round(v)) return String(Math.round(v));
+  return v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+}
+function daysText(d) {
+  if (d < 1) return 'أقل من يوم';
+  const n = Math.round(d);
+  if (n === 1) return 'يومًا واحدًا';
+  if (n === 2) return 'يومين';
+  if (n <= 10) return n + ' أيام';
+  return n + ' يومًا';
+}
+function normAr(s) {
+  return String(s || '').toLowerCase()
+    .replace(/[ً-ٰـ]/g, '').replace(/[آأإ]/g, 'ا')
+    .replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
+}
+function normNum(s) {
+  return String(s || '').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6F0))
+    .replace(/[٫،,]/g, '.').trim();
+}
+const two = n => String(n).padStart(2, '0');
+function fmtDT(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
+/* ---------- stock levels (the same rule as the database view v_stock_status) ---------- */
+const ORDER = ['red', 'yellow', 'orange', 'green'];
+const LV = {
+  red:    { label: 'حرج',       zone: '#D64545', bg: '#FADBD8', fg: '#9B1C1C', on: '#F59A97', shape: '▲' },
+  yellow: { label: 'منخفض',     zone: '#E6D43A', bg: '#FBF6B8', fg: '#5C5400', on: '#F0E27A', shape: '◆' },
+  orange: { label: 'دون الهدف', zone: '#F0993A', bg: '#FDECD6', fg: '#8A4B00', on: '#F7B76A', shape: '▼' },
+  green:  { label: 'متوفر',     zone: '#4E9F5A', bg: '#E3F1E5', fg: '#1B5E20', on: '#8FCB98', shape: '●' }
+};
+function evaluate(onHand, critical, low, target) {
+  if (onHand <= critical) return 'red';
+  if (onHand < low) return 'yellow';
+  if (onHand < target) return 'orange';
+  return 'green';
+}
+/* four equal zones; inside a zone the marker moves in proportion; the last zone spans target to 2 x target */
+function gaugePos(onHand, critical, low, target) {
+  const frac = (v, a, b) => (b <= a ? (v >= b ? 1 : 0) : Math.min(1, Math.max(0, (v - a) / (b - a))));
+  const c = critical < 0 ? 0 : critical, l = low < c ? c : low, t = target < l ? l : target;
+  let zone, f;
+  if (onHand <= c) { zone = 0; f = c > 0 ? Math.min(1, Math.max(0, onHand / c)) : 0; }
+  else if (onHand < l) { zone = 1; f = frac(onHand, c, l); }
+  else if (onHand < t) { zone = 2; f = frac(onHand, l, t); }
+  else { zone = 3; f = t > 0 ? Math.min(1, Math.max(0, (onHand - t) / t)) : 1; }
+  return Math.min(1, Math.max(0, (zone + f) / 4));
+}
+const hasT = it => it.level && it.target != null && it.low != null && it.critical != null;
+function chip(lv) {
+  if (!lv) return '<span class="chip none">بلا حدود</span>';
+  const L = LV[lv];
+  return '<span class="chip" style="background:' + L.bg + ';color:' + L.fg + '"><i class="sh">' + L.shape + '</i>' + L.label + '</span>';
+}
+function gauge(pos, ghost, mini) {
+  const mk = (p, g) => '<b class="mk' + (g ? ' ghost' : '') + '" style="inset-inline-start:clamp(0px,calc(' + (p * 100).toFixed(2) + '% - 2px),calc(100% - 4px))"></b>';
+  return '<div class="gauge' + (mini ? ' mini' : '') + '"><div class="zones">' + ORDER.map(l => '<i style="background:' + LV[l].zone + '"></i>').join('') + '</div>' + mk(pos, false) + (ghost != null ? mk(ghost, true) : '') + '</div>';
+}
+
+/* ---------- state ---------- */
+const S = {
+  session: null, ctx: null, perms: new Set(), items: [], whs: [], units: [], convs: [], cats: [],
+  moves: [], pending: [], online: true, loading: false, route: { name: 'home' }, navCount: 0
+};
+const TYPE_LABEL = { opening_balance: 'رصيد افتتاحي', receipt: 'استلام', issue: 'صرف', transfer: 'تحويل', waste: 'هالك', adjustment: 'تسوية', return_to_supplier: 'إرجاع للمورد', reversal: 'عكس حركة' };
+const STATUS_LABEL = { draft: 'مسودة', pending_approval: 'بانتظار الاعتماد', posted: 'مُرحَّلة', rejected: 'مرفوضة', cancelled: 'ملغاة' };
+const WASTE = { spoilage: 'تلف', expired: 'انتهاء صلاحية', damaged: 'كسر أو تضرر', preparation_loss: 'فاقد تحضير', returned_by_customer: 'مرتجع من الزبون', other: 'أخرى' };
+const can = p => S.perms.has(p);
+
+/* ---------- server access ---------- */
+class ApiError extends Error {
+  constructor(message, o) { super(message); const x = o || {}; this.code = x.code; this.status = x.status; this.conn = !!x.conn; }
+}
+const doFetch = (u, o) => (window.ZICO_FETCH || window.fetch.bind(window))(u, o);
+
+function friendly(status, body) {
+  const code = body && (body.code || body.error_code || body.error);
+  const raw = (body && (body.message || body.msg || body.error_description)) || '';
+  if (code === 'ZS002') return new ApiError('الكمية المتاحة لا تكفي لهذه الحركة.', { code, status });
+  if (code === 'ZS001') return new ApiError('هذه الحركة مُقفلة ولا يمكن تغييرها.', { code, status });
+  if (code === 'ZS004') {
+    let m = 'هذا الإجراء يحتاج صلاحية أو اعتمادًا.';
+    if (/someone other than their creator/.test(raw)) m = 'لا يمكن لمن أنشأ الحركة أن يعتمدها بنفسه. يعتمدها شخص آخر.';
+    else if (/backdating/.test(raw)) m = 'التاريخ أقدم من المسموح. يحتاج صلاحية خاصة.';
+    return new ApiError(m, { code, status });
+  }
+  if (code === '42501') return new ApiError('لا تملك صلاحية تنفيذ هذا الإجراء.', { code, status });
+  if (code === 'ZS003') {
+    let m = 'البيانات المدخلة غير صالحة. ' + raw;
+    if (/waste reason/.test(raw)) m = 'اختر سبب الهالك.';
+    else if (/reason is required/.test(raw)) m = 'اكتب السبب.';
+    else if (/direction/.test(raw)) m = 'اختر اتجاه التسوية: زيادة أو نقص.';
+    else if (/destination warehouse/.test(raw)) m = 'اختر مخزنًا مختلفًا للوجهة.';
+    return new ApiError(m, { code, status });
+  }
+  if (code === '23505') return new ApiError('هذا السجل موجود مسبقًا.', { code, status });
+  if (code === 'invalid_credentials' || code === 'invalid_grant' || /invalid login/i.test(raw)) return new ApiError('البريد الإلكتروني أو كلمة المرور غير صحيحة.', { code, status });
+  if (code === 'email_not_confirmed') return new ApiError('الحساب لم يُفعَّل بعد.', { code, status });
+  if (status === 401 || code === 'PGRST301') return new ApiError('انتهت الجلسة. سجّل الدخول من جديد.', { code: 'expired', status });
+  return new ApiError('تعذّر تنفيذ الطلب. ' + raw, { code, status });
+}
+
+async function http(path, o, authed) {
+  const headers = Object.assign({ apikey: CFG.key, 'Content-Type': 'application/json' }, (o && o.headers) || {});
+  if (authed && S.session) headers.Authorization = 'Bearer ' + S.session.access_token;
+  let res;
+  try { res = await doFetch(CFG.url + path, Object.assign({}, o, { headers })); }
+  catch (e) { S.online = false; throw new ApiError('لا يوجد اتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.', { conn: true }); }
+  S.online = true;
+  const txt = await res.text();
+  let body = null;
+  if (txt) { try { body = JSON.parse(txt); } catch (e) { body = { message: txt }; } }
+  if (!res.ok) throw friendly(res.status, body);
+  return body;
+}
+function setSession(r) {
+  if (!r) { S.session = null; LS.del('zs.session'); return; }
+  const exp = r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600));
+  S.session = { access_token: r.access_token, refresh_token: r.refresh_token, expires_at: exp, user: { id: r.user && r.user.id, email: r.user && r.user.email } };
+  LS.set('zs.session', JSON.stringify(S.session));
+}
+async function refreshSession() {
+  try {
+    const r = await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: S.session.refresh_token }) }, false);
+    setSession(Object.assign({ user: S.session.user }, r, r.user ? {} : {}));
+    if (r.user) S.session.user = { id: r.user.id, email: r.user.email };
+  } catch (e) {
+    if (!e.conn) { setSession(null); throw new ApiError('انتهت الجلسة. سجّل الدخول من جديد.', { code: 'expired' }); }
+    throw e;
+  }
+}
+async function rest(path, o) {
+  if (S.session && S.session.expires_at * 1000 - Date.now() < 60000) await refreshSession();
+  try { return await http('/rest/v1/' + path, o, true); }
+  catch (e) {
+    if (e.code === 'expired' && S.session) { await refreshSession(); return http('/rest/v1/' + path, o, true); }
+    throw e;
+  }
+}
+const q = v => encodeURIComponent(v);
+const rpc = (name, params) => rest('rpc/' + name, { method: 'POST', body: JSON.stringify(params || {}) });
+
+const API = {
+  async signIn(email, password) {
+    const r = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email: email.trim(), password }) }, false);
+    setSession(r);
+  },
+  async signOut() {
+    try { if (S.session) await http('/auth/v1/logout', { method: 'POST' }, true); } catch (e) {}
+    setSession(null);
+  },
+  memberships: () => rest('memberships?select=organization_id,default_branch_id,organizations(name_ar)&user_id=eq.' + q(S.session.user.id) + '&status=eq.active'),
+  branches: org => rest('branches?select=id,name_ar&organization_id=eq.' + q(org) + '&is_active=eq.true&order=name_ar'),
+  async permissions(org) {
+    const d = await rpc('my_permissions', { p_org: org });
+    return new Set((Array.isArray(d) ? d : []).map(e => (typeof e === 'string' ? e : Object.values(e || {})[0])));
+  },
+  async items(org, br) {
+    const rows = await rest('v_item_status?select=*&organization_id=eq.' + q(org) + '&branch_id=eq.' + q(br) + '&is_active=eq.true&order=name_ar');
+    return rows.map(j => ({
+      id: j.item_id, name: j.name_ar, code: j.code, cat: j.category_name_ar, unitId: j.base_unit_id, unit: j.base_unit_name_ar || '',
+      onHand: num(j.on_hand) || 0, level: j.level || null, target: num(j.target_qty), low: num(j.low_qty), critical: num(j.critical_qty),
+      avg: num(j.avg_daily), cover: num(j.coverage_days), stockout: j.forecast_stockout_date, reorder: !!j.needs_reorder
+    })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  },
+  warehouses: (org, br) => rest('warehouses?select=id,name_ar,kind&organization_id=eq.' + q(org) + '&branch_id=eq.' + q(br) + '&is_active=eq.true&order=name_ar'),
+  units: org => rest('units?select=id,code,name_ar,dimension,base_factor&organization_id=eq.' + q(org) + '&order=name_ar'),
+  convs: org => rest('item_unit_conversions?select=item_id,unit_id,factor_to_base&organization_id=eq.' + q(org)),
+  cats: org => rest('categories?select=id,name_ar&organization_id=eq.' + q(org) + '&is_active=eq.true&order=sort_order,name_ar'),
+  async createItem(org, f) {
+    const body = { organization_id: org, name_ar: f.name.trim(), base_unit_id: f.unitId };
+    if (f.code && f.code.trim()) body.code = f.code.trim();
+    if (f.catId) body.category_id = f.catId;
+    const r = await rest('items?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+    return (Array.isArray(r) ? r[0] : r).id;
+  },
+  saveThresholds: (org, br, item, t) => rest('stock_settings?on_conflict=item_id,branch_id', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ organization_id: org, item_id: item, branch_id: br, target_qty: t.target, low_qty: t.low, critical_qty: t.critical })
+  }),
+  async quickMovement(payload) { const d = await rpc('quick_movement', payload); const r = Array.isArray(d) ? d[0] : d; return (r && r.status) || 'posted'; },
+  async movements(org, br, o) {
+    const x = o || {};
+    let p = 'v_stock_movements?select=*&organization_id=eq.' + q(org) + '&branch_id=eq.' + q(br);
+    if (x.item) p += '&item_id=eq.' + q(x.item);
+    if (x.status) p += '&status=eq.' + q(x.status);
+    p += '&order=occurred_at.desc,line_no.asc&limit=' + (x.limit || 150);
+    const rows = await rest(p);
+    const map = new Map();
+    rows.forEach(r => {
+      let t = map.get(r.transaction_id);
+      if (!t) {
+        t = { id: r.transaction_id, no: r.txn_no, type: r.txn_type, status: r.status, at: r.occurred_at, reason: r.reason, by: r.created_by_name, revBy: r.reversed_by_id, revOf: r.reversal_of_id, lines: [] };
+        map.set(r.transaction_id, t);
+      }
+      t.lines.push({ item: r.item_name_ar, wh: r.warehouse_name_ar, qty: num(r.qty_base), unit: r.base_unit_name_ar, eq: num(r.entered_qty), eu: r.entered_unit_name_ar });
+    });
+    return Array.from(map.values());
+  },
+  approve: id => rpc('post_stock_transaction', { p_txn_id: id }),
+  reject: (id, note) => rpc('reject_stock_transaction', { p_txn_id: id, p_note: note }),
+  reverse: (id, reason) => rpc('reverse_stock_transaction', { p_txn_id: id, p_reason: reason })
+};
+
+/* ---------- offline queue: a movement entered without a connection waits on the phone and is sent later ---------- */
+const Queue = {
+  all() { try { return JSON.parse(LS.get('zs.queue') || '[]'); } catch (e) { return []; } },
+  save(l) { LS.set('zs.queue', JSON.stringify(l)); },
+  add(p) { const l = this.all(); if (!l.some(x => x.p_client_request_id === p.p_client_request_id)) { l.push(p); this.save(l); } },
+  async flush() {
+    const list = this.all(); const keep = []; let sent = 0; const refused = []; let off = false;
+    for (const p of list) {
+      if (off) { keep.push(p); continue; }
+      try { await API.quickMovement(p); sent++; }
+      catch (e) { if (e.conn) { off = true; keep.push(p); } else refused.push(e.message); }
+    }
+    this.save(keep);
+    return { sent, refused, waiting: keep.length };
+  }
+};
+
+/* ---------- units an item can be entered in (preview only; the database decides) ---------- */
+function entryUnits(it) {
+  const base = S.units.find(u => u.id === it.unitId);
+  const out = [{ id: it.unitId, name: it.unit, f: 1 }]; const seen = new Set([it.unitId]);
+  S.convs.forEach(c => {
+    if (c.item_id !== it.id || seen.has(c.unit_id)) return;
+    const u = S.units.find(x => x.id === c.unit_id); if (!u) return;
+    out.push({ id: u.id, name: u.name_ar, f: num(c.factor_to_base) }); seen.add(u.id);
+  });
+  if (base) S.units.forEach(u => {
+    if (seen.has(u.id) || u.dimension !== base.dimension) return;
+    out.push({ id: u.id, name: u.name_ar, f: num(u.base_factor) / num(base.base_factor) }); seen.add(u.id);
+  });
+  return out;
+}
+
+/* ---------- small UI helpers ---------- */
+let toastTimer;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.className = 'toast show'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = 'toast'; }, 3800); }
+function sheet(html) { $('#layer').innerHTML = '<div class="scrim" data-act="closeSheet"></div><div class="sheet" role="dialog">' + html + '</div>'; }
+function closeSheet() { $('#layer').innerHTML = ''; }
+let askResolve = null;
+function askText(title, label, required, okLabel) {
+  return new Promise(res => {
+    askResolve = res;
+    sheet('<h3>' + esc(title) + '</h3><label class="f" for="askv">' + esc(label) + '</label><textarea class="in" id="askv"></textarea><div class="err" id="aske"></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-act="askOk" data-req="' + (required ? 1 : 0) + '">' + esc(okLabel || 'تأكيد') + '</button><button class="btn out" data-act="askNo">إلغاء</button></div>');
+    setTimeout(() => { const a = $('#askv'); if (a) a.focus(); }, 50);
+  });
+}
+function errText(e) { return e && e.message ? e.message : 'حدث خطأ غير متوقع.'; }
+const go = p => { location.hash = '#/' + p; };
+function back(fallback) { if (S.navCount > 0) history.back(); else go(fallback || 'home'); }
+function setBusy(b) { S.loading = b; }
+
+/* ---------- data loading ---------- */
+async function loadCore() {
+  const c = S.ctx;
+  const [perms, whs, units, convs, cats] = await Promise.all([API.permissions(c.orgId), API.warehouses(c.orgId, c.branchId), API.units(c.orgId), API.convs(c.orgId), API.cats(c.orgId)]);
+  S.perms = perms; S.whs = whs; S.units = units; S.convs = convs; S.cats = cats;
+}
+async function loadLive() {
+  const c = S.ctx;
+  const jobs = [API.items(c.orgId, c.branchId), API.movements(c.orgId, c.branchId, { limit: 60 })];
+  jobs.push(can('stock.approve') ? API.movements(c.orgId, c.branchId, { status: 'pending_approval' }) : Promise.resolve([]));
+  const [items, moves, pending] = await Promise.all(jobs);
+  S.items = items; S.moves = moves; S.pending = pending;
+}
+async function refresh(quiet) {
+  try { await loadLive(); if (!quiet) toast('تم التحديث.'); }
+  catch (e) { if (e.code === 'expired') { await doSignOut(true); return; } if (!quiet || !e.conn) toast(errText(e)); }
+  render();
+}
+
+/* ---------- screens ---------- */
+function signInView(err) {
+  return '<div class="login"><h1>ZICO STOCK</h1><div class="muted" style="margin-bottom:24px">مخزون مطعم زيكو · نسخة الويب التجريبية</div>' +
+    '<label class="f" for="em">البريد الإلكتروني</label><input class="in" id="em" type="email" inputmode="email" autocomplete="username" dir="ltr">' +
+    '<label class="f" for="pw">كلمة المرور</label><input class="in" id="pw" type="password" autocomplete="current-password" dir="ltr">' +
+    '<div class="err" id="lerr">' + esc(err || '') + '</div><button class="btn" data-act="signIn" id="lbtn">تسجيل الدخول</button>' +
+    '<p class="muted" style="margin-top:16px">الحسابات تُنشأ من المدير. لا يوجد تسجيل ذاتي.</p></div>';
+}
+function contextView(opts) {
+  if (!opts.length) return '<div class="login"><h1>حسابك غير مرتبط بأي منشأة</h1><p class="muted">اطلب من المدير إضافتك، ثم سجّل الدخول مجددًا.</p><button class="btn out" data-act="signOut">تسجيل الخروج</button></div>';
+  return '<div class="login"><h1>' + (opts[0].kind === 'org' ? 'اختر المنشأة' : 'اختر الفرع') + '</h1><div style="margin-top:16px">' +
+    opts.map(o => '<button class="card" data-act="pickCtx" data-kind="' + o.kind + '" data-id="' + esc(o.id) + '" data-name="' + esc(o.name) + '"><h4>' + esc(o.name) + '</h4></button>').join('') + '</div></div>';
+}
+function shell(inner, title, sub, showNav) {
+  const nav = showNav ? '<nav class="bar"><div>' +
+    [['home', '⌂', 'الرئيسية'], ['items', '▤', 'الأصناف']].map(n => navBtn(n)).join('') +
+    '<button class="plus" data-act="quickMenu" aria-label="حركة جديدة"><b>+</b></button>' +
+    [['log', '≡', 'السجل'], ['more', '⋯', 'المزيد']].map(n => navBtn(n)).join('') + '</div></nav>' : '';
+  return '<div id="app"><header class="top"><div><div class="t1">' + esc(title) + '</div><div class="t2"><span class="dot' + (S.online ? '' : ' off') + '"></span>' + esc(sub) + '</div></div>' +
+    '<button class="ic" data-act="refresh" aria-label="تحديث">↻</button></header><main>' + inner + '</main>' + nav + '</div>';
+}
+const navBtn = n => '<button data-go="' + n[0] + '" class="' + (S.route.name === n[0] ? 'on' : '') + '"><b>' + n[1] + '</b>' + n[2] + '</button>';
+const subHead = (title, fb) => '<div class="back"><button data-act="back" data-fb="' + (fb || 'home') + '" aria-label="رجوع">→</button><h2>' + esc(title) + '</h2></div>';
+
+function itemRow(it) {
+  return '<button class="card" data-act="openItem" data-id="' + esc(it.id) + '"><div class="row between"><div class="grow"><h4>' + esc(it.name) + '</h4>' +
+    '<div class="muted">' + esc([it.code, it.cat].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<div style="text-align:end"><span class="q num">' + fmtQty(it.onHand) + '</span> <span class="u">' + esc(it.unit) + '</span><div>' + chip(it.level) + '</div></div></div>' +
+    (hasT(it) ? gauge(gaugePos(it.onHand, it.critical, it.low, it.target), null, true) : '') + '</button>';
+}
+function moveCard(t, actions) {
+  const lines = t.lines.map(l => '<div class="small">' + esc(l.item) + ' · <span class="num">' + fmtQty(Math.abs(l.eq != null ? l.eq : l.qty)) + '</span> ' + esc(l.eu || l.unit) + ' · ' + esc(l.wh) + ' <span class="tag">' + (l.qty < 0 ? 'خروج' : 'دخول') + '</span></div>').join('');
+  const canRev = t.status === 'posted' && t.type !== 'reversal' && !t.revBy;
+  return '<div class="panel"><div class="row between"><b>' + esc(TYPE_LABEL[t.type] || t.type) + (t.no ? ' <span class="muted num">' + esc(t.no) + '</span>' : '') + '</b>' +
+    '<span class="tag">' + esc(STATUS_LABEL[t.status] || t.status) + '</span></div>' +
+    '<div class="muted">' + esc(fmtDT(t.at)) + (t.by ? ' · ' + esc(t.by) : '') + '</div>' + lines +
+    (t.reason ? '<div class="small muted">السبب: ' + esc(t.reason) + '</div>' : '') +
+    (t.revBy ? '<div class="small muted">عُكست بقيد لاحق.</div>' : '') +
+    (actions === 'approve' ? '<div class="row" style="margin-top:10px"><button class="btn sm" data-act="approve" data-id="' + esc(t.id) + '">اعتماد</button><button class="btn sm danger" data-act="reject" data-id="' + esc(t.id) + '">رفض</button></div>' : '') +
+    (actions === 'log' && canRev && can('stock.reverse') ? '<div style="margin-top:10px"><button class="btn sm out" data-act="reverse" data-id="' + esc(t.id) + '">عكس الحركة</button></div>' : '') + '</div>';
+}
+
+function homeView() {
+  const items = S.items, c = S.ctx;
+  const cnt = { red: 0, yellow: 0, orange: 0, green: 0, none: 0 };
+  items.forEach(i => { cnt[i.level || 'none']++; });
+  const tracked = items.length - cnt.none;
+  const need = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1))).slice(0, 8);
+  const q = Queue.all().length;
+  let h = '';
+  if (can('stock.approve') && S.pending.length) h += '<div class="banner"><span>' + S.pending.length + ' حركة بانتظار اعتمادك</span><button class="btn sm" data-go="approvals">مراجعة</button></div>';
+  if (q) h += '<div class="banner"><span>' + q + ' حركة محفوظة على الهاتف بانتظار الإرسال</span><button class="btn sm" data-act="flush">إرسال الآن</button></div>';
+  h += '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
+    ORDER.map(l => '<div><b class="num" style="color:' + LV[l].on + '">' + cnt[l] + '</b><span style="color:' + LV[l].on + '">' + LV[l].label + '</span></div>').join('') + '</div>' +
+    '<div class="stack">' + (tracked ? ORDER.map(l => cnt[l] ? '<i style="flex:' + cnt[l] + ';background:' + LV[l].zone + '"></i>' : '').join('') : '<i style="flex:1;background:#4A473E"></i>') + '</div>' +
+    '<div class="sub" style="margin-top:8px">إجمالي الأصناف المتابَعة: ' + tracked + '</div></div>';
+  if (cnt.none) h += '<div class="muted" style="margin:6px 0">' + cnt.none + ' صنفًا بلا حدود بعد، فلا يظهر لها مستوى.</div>';
+  h += '<div class="sec"><span>تحتاج إجراءً</span><a data-go="items">عرض الكل</a></div>';
+  if (!items.length) h += '<div class="center">لا توجد أصناف بعد.<br>' + (can('catalog.manage') ? 'أضف أول صنف من الأصناف ← صنف جديد.' : '') + '</div>';
+  else if (!need.length) h += '<div class="center">' + (tracked ? 'كل الأصناف المضبوطة ضمن حدودها.' : 'لا يوجد ما يحتاج إجراءً') + '</div>';
+  else h += need.map(itemRow).join('');
+  h += '<div class="sec"><span>آخر الحركات</span><a data-go="log">عرض الكل</a></div>';
+  h += S.moves.length ? S.moves.slice(0, 5).map(t => moveCard(t)).join('') : '<div class="center">لا توجد حركات بعد. سجّل أول حركة من الزر الذهبي.</div>';
+  return shell(h, 'مخزون مطعم زيكو', c.branchName, true);
+}
+
+const itemsUI = { text: '', f: 'all' };
+function itemsListHtml() {
+  const t = normAr(itemsUI.text);
+  const list = S.items.filter(i => (itemsUI.f === 'all' || (itemsUI.f === 'none' ? !i.level : i.level === itemsUI.f)) && (!t || normAr(i.name + ' ' + (i.code || '')).includes(t)));
+  return list.length ? list.map(itemRow).join('') : '<div class="center">' + (S.items.length ? 'لا نتائج. جرّب كلمة أخرى أو غيّر التصفية.' : 'لا توجد أصناف بعد.') + '</div>';
+}
+function itemsView() {
+  const fl = [['all', 'الكل'], ['red', 'حرج'], ['yellow', 'منخفض'], ['orange', 'دون الهدف'], ['green', 'متوفر'], ['none', 'بلا حدود']];
+  const h = '<div class="row"><input class="in grow" id="sq" type="search" placeholder="ابحث عن صنف أو اكتب رمزه" value="' + esc(itemsUI.text) + '">' +
+    (can('catalog.manage') ? '<button class="btn sm" style="min-height:52px" data-go="new-item">+ صنف</button>' : '') + '</div>' +
+    '<div class="chips" style="margin-top:10px">' + fl.map(f => '<button class="pill' + (itemsUI.f === f[0] ? ' on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('') + '</div>' +
+    '<div id="ilist">' + itemsListHtml() + '</div>';
+  return shell(h, 'الأصناف', S.ctx.branchName, true);
+}
+
+function itemView(id) {
+  const it = S.items.find(i => i.id === id);
+  if (!it) return shell(subHead('صنف', 'items') + '<div class="center">لم يُعثر على الصنف</div>', 'الأصناف', S.ctx.branchName, false);
+  const types = quickTypes().filter(t => ['issue', 'receipt', 'transfer', 'waste'].includes(t[0]));
+  let h = subHead(it.name, 'items');
+  h += '<div class="panel"><div class="muted">' + esc([it.code, it.cat].filter(Boolean).join(' · ')) + '</div>' +
+    '<div class="row between" style="margin-top:6px"><div><span class="big num">' + fmtQty(it.onHand) + '</span> <span class="muted">' + esc(it.unit) + '</span></div>' + chip(it.level) + '</div>';
+  if (hasT(it)) {
+    h += gauge(gaugePos(it.onHand, it.critical, it.low, it.target)) +
+      '<div class="tl muted"><div><b class="num">' + fmtQty(it.critical) + '</b>حرج حتى</div><div><b class="num">' + fmtQty(it.low) + '</b>منخفض دون</div><div><b class="num">' + fmtQty(it.target) + '</b>الهدف</div></div>';
+  } else h += '<div class="muted" style="margin-top:8px">لم تُضبط حدود هذا الصنف بعد، لذلك لا يظهر له مستوى. الرصيد صحيح مع ذلك.</div>';
+  h += '</div>';
+  if (it.avg) {
+    h += '<div class="panel"><div class="kv"><span>متوسط الاستهلاك اليومي</span><b><span class="num">' + fmtQty(it.avg) + '</span> ' + esc(it.unit) + '</b></div>' +
+      (it.cover != null ? '<div class="kv"><span>يكفي لمدة</span><b>' + daysText(it.cover) + '</b></div>' : '') +
+      (it.stockout ? '<div class="kv"><span>تاريخ النفاد المتوقع</span><b class="num">' + esc(it.stockout) + '</b></div>' : '') +
+      (it.reorder ? '<div class="kv"><span>إعادة الطلب</span><b>مطلوبة الآن</b></div>' : '') + '</div>';
+  }
+  if (types.length) h += '<div class="chips">' + types.map(t => '<button class="pill" data-go="quick/' + t[0] + '/' + esc(it.id) + '">' + t[1] + '</button>').join('') + '</div>';
+  if (can('settings.stock.manage')) {
+    h += '<div class="sec"><span>حدود المخزون</span></div><div class="panel"><div class="muted">بالوحدة الأساسية (' + esc(it.unit) + '). الترتيب المطلوب: الحرج ≤ المنخفض ≤ الهدف.</div>' +
+      '<label class="f" for="t_c">حرج (عنده أو دونه: حرج)</label><input class="in" id="t_c" inputmode="decimal" dir="ltr" value="' + (it.critical != null ? fmtQty(it.critical) : '') + '">' +
+      '<label class="f" for="t_l">منخفض (دونه: منخفض)</label><input class="in" id="t_l" inputmode="decimal" dir="ltr" value="' + (it.low != null ? fmtQty(it.low) : '') + '">' +
+      '<label class="f" for="t_t">الهدف (فوقه: متوفر)</label><input class="in" id="t_t" inputmode="decimal" dir="ltr" value="' + (it.target != null ? fmtQty(it.target) : '') + '">' +
+      '<div class="err" id="terr"></div><button class="btn" data-act="saveT" data-id="' + esc(it.id) + '">حفظ الحدود</button></div>';
+  }
+  h += '<div class="sec"><span>آخر الحركات</span></div><div id="imoves"><div class="center">جارٍ التحميل…</div></div>';
+  return shell(h, 'تفاصيل الصنف', S.ctx.branchName, false);
+}
+async function loadItemMoves(id) {
+  try {
+    const all = await API.movements(S.ctx.orgId, S.ctx.branchId, { item: id, limit: 40 });
+    const el = $('#imoves');
+    if (el) el.innerHTML = all.filter(t => t.status !== 'draft').slice(0, 8).map(t => moveCard(t)).join('') || '<div class="center">لا حركات لهذا الصنف بعد</div>';
+  } catch (e) { const el = $('#imoves'); if (el) el.innerHTML = '<div class="center">' + esc(errText(e)) + '</div>'; }
+}
+
+const NI = { name: '', code: '', unitId: '', catId: '', t: '', l: '', c: '', err: '', busy: false };
+function newItemView() {
+  const h = subHead('صنف جديد', 'items') +
+    '<label class="f" for="n_name">اسم الصنف</label><input class="in" id="n_name" data-ni="name" value="' + esc(NI.name) + '">' +
+    '<label class="f" for="n_code">الرمز (اختياري)</label><input class="in" id="n_code" data-ni="code" dir="ltr" value="' + esc(NI.code) + '">' +
+    '<label class="f" for="n_cat">الفئة (اختياري)</label><select class="in" id="n_cat" data-nis="catId"><option value="">—</option>' + S.cats.map(c => '<option value="' + esc(c.id) + '"' + (NI.catId === c.id ? ' selected' : '') + '>' + esc(c.name_ar) + '</option>').join('') + '</select>' +
+    '<label class="f" for="n_unit">وحدة القياس الأساسية</label><select class="in" id="n_unit" data-nis="unitId"><option value="">اختر…</option>' + S.units.map(u => '<option value="' + esc(u.id) + '"' + (NI.unitId === u.id ? ' selected' : '') + '>' + esc(u.name_ar) + '</option>').join('') + '</select>' +
+    '<div class="muted">الرصيد والحدود تُحفظ بهذه الوحدة. لا تُغيَّر بعد وجود حركات.</div>' +
+    (can('settings.stock.manage') ? '<div class="sec"><span>حدود المخزون (اختياري)</span></div><div class="panel">' +
+      '<label class="f" for="n_c">حرج (عنده أو دونه: حرج)</label><input class="in" id="n_c" data-ni="c" inputmode="decimal" dir="ltr" value="' + esc(NI.c) + '">' +
+      '<label class="f" for="n_l">منخفض (دونه: منخفض)</label><input class="in" id="n_l" data-ni="l" inputmode="decimal" dir="ltr" value="' + esc(NI.l) + '">' +
+      '<label class="f" for="n_t">الهدف (فوقه: متوفر)</label><input class="in" id="n_t" data-ni="t" inputmode="decimal" dir="ltr" value="' + esc(NI.t) + '"></div>' : '') +
+    '<div class="err" id="nerr">' + esc(NI.err) + '</div><button class="btn" data-act="saveItem" id="nbtn">حفظ الصنف</button>';
+  return shell(h, 'صنف جديد', S.ctx.branchName, false);
+}
+function parseThresholds(c, l, t) {
+  const v = [c, l, t].map(x => normNum(x));
+  if (v.every(x => x === '')) return { none: true };
+  const n = v.map(x => (x === '' ? NaN : parseFloat(x)));
+  if (n.some(x => isNaN(x) || x < 0)) return { err: 'أدخل الحدود الثلاثة معًا: الهدف والمنخفض والحرج.' };
+  if (!(n[0] <= n[1] && n[1] <= n[2])) return { err: 'الترتيب المطلوب: الحرج ≤ المنخفض ≤ الهدف.' };
+  return { critical: n[0], low: n[1], target: n[2] };
+}
+
+/* ----- quick movement ----- */
+function quickTypes() {
+  const t = [];
+  if (can('stock.issue')) t.push(['issue', 'صرف']);
+  if (can('stock.receive')) t.push(['receipt', 'استلام']);
+  if (can('stock.transfer')) t.push(['transfer', 'تحويل']);
+  if (can('stock.waste')) t.push(['waste', 'هالك']);
+  if (can('stock.adjust')) { t.push(['opening_balance', 'افتتاحي']); t.push(['adjustment', 'تسوية']); }
+  return t;
+}
+const QT = { issue: 'صرف', receipt: 'استلام', transfer: 'تحويل بين المخازن', waste: 'تسجيل هالك', opening_balance: 'رصيد افتتاحي', adjustment: 'تسوية مخزون' };
+let Q = null;
+function newQ(type, itemId) {
+  Q = { type, itemId: itemId || '', from: '', to: '', unitId: '', qty: '', cost: '', note: '', waste: '', dir: 'in', rid: uuid(), err: '', busy: false };
+  if (S.whs.length === 1) Q.from = S.whs[0].id;
+  const it = S.items.find(i => i.id === itemId); if (it) Q.unitId = it.unitId;
+}
+const qIsIn = () => Q.type === 'receipt' || Q.type === 'opening_balance' || (Q.type === 'adjustment' && Q.dir === 'in');
+function qCalc() {
+  const it = S.items.find(i => i.id === Q.itemId); if (!it) return null;
+  const u = entryUnits(it).find(x => x.id === Q.unitId) || { f: 1, name: it.unit };
+  const qty = parseFloat(normNum(Q.qty)) || 0; const base = qty * u.f;
+  const delta = Q.type === 'transfer' ? 0 : (qIsIn() ? base : -base);
+  return { it, u, qty, base, delta };
+}
+function previewHtml() {
+  const c = qCalc(); if (!c || !hasT(c.it) || c.qty <= 0 || Q.type === 'transfer') return '';
+  const after = c.it.onHand + c.delta;
+  const lv = evaluate(after, c.it.critical, c.it.low, c.it.target);
+  let h = '<div class="panel"><div class="row between"><span>بعد الحركة: <b class="num">' + fmtQty(after) + '</b> ' + esc(c.it.unit) + '</span>' + chip(lv) + '</div>' +
+    gauge(gaugePos(c.it.onHand, c.it.critical, c.it.low, c.it.target), gaugePos(after, c.it.critical, c.it.low, c.it.target)) + '</div>';
+  if (c.delta < 0 && after < 0) h += '<div class="warn">الكمية أكبر من الرصيد المتاح، وسيرفض النظام هذه الحركة.</div>';
+  return h;
+}
+function quickView() {
+  const types = quickTypes();
+  const c = qCalc(); const it = c && c.it;
+  const sel = (key, val, opts, ph) => '<select class="in" data-qs="' + key + '"><option value="">' + ph + '</option>' + opts.map(o => '<option value="' + esc(o.id) + '"' + (val === o.id ? ' selected' : '') + '>' + esc(o.name_ar || o.name) + '</option>').join('') + '</select>';
+  let h = subHead(QT[Q.type] || 'حركة', 'home');
+  h += '<div class="chips">' + types.map(t => '<button class="pill' + (Q.type === t[0] ? ' on' : '') + '" data-act="qtype" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+  h += '<label class="f">الصنف</label><button class="card" data-act="pickItem" style="min-height:52px">' + (it ? '<div class="row between"><b>' + esc(it.name) + '</b><span class="muted">الرصيد <span class="num">' + fmtQty(it.onHand) + '</span> ' + esc(it.unit) + '</span></div>' : '<span class="muted">اختر الصنف…</span>') + '</button>';
+  h += '<label class="f">' + (Q.type === 'transfer' ? 'من مخزن' : 'المخزن') + '</label>' + sel('from', Q.from, S.whs, 'اختر المخزن');
+  if (Q.type === 'transfer') h += '<label class="f">إلى مخزن</label>' + sel('to', Q.to, S.whs.filter(w => w.id !== Q.from), 'اختر مخزن الوجهة');
+  if (Q.type === 'adjustment') h += '<div class="chips"><button class="pill' + (Q.dir === 'in' ? ' on' : '') + '" data-act="qdir" data-d="in">+ زيادة</button><button class="pill' + (Q.dir === 'out' ? ' on' : '') + '" data-act="qdir" data-d="out">− نقص</button></div>';
+  if (it) h += '<label class="f">وحدة الإدخال</label><div class="chips">' + entryUnits(it).map(u => '<button class="pill' + (Q.unitId === u.id ? ' on' : '') + '" data-act="qunit" data-u="' + esc(u.id) + '">' + esc(u.name) + '</button>').join('') + '</div>';
+  h += '<label class="f" for="qq">الكمية</label><input class="in qty" id="qq" data-q="qty" inputmode="decimal" autocomplete="off" placeholder="0" value="' + esc(Q.qty) + '">';
+  if (Q.type === 'receipt' || Q.type === 'opening_balance') h += '<label class="f" for="qc">تكلفة الوحدة' + (c ? ' (لكل ' + esc(c.u.name) + ')' : '') + ' — د.ل</label><input class="in" id="qc" data-q="cost" inputmode="decimal" dir="ltr" value="' + esc(Q.cost) + '">';
+  if (Q.type === 'waste') h += '<label class="f">سبب الهالك</label><div class="chips">' + Object.keys(WASTE).map(k => '<button class="pill' + (Q.waste === k ? ' on' : '') + '" data-act="qwaste" data-w="' + k + '">' + WASTE[k] + '</button>').join('') + '</div>';
+  h += '<label class="f" for="qn">' + (Q.type === 'adjustment' ? 'سبب التسوية (مطلوب)' : 'ملاحظة (اختياري)') + '</label><textarea class="in" id="qn" data-q="note">' + esc(Q.note) + '</textarea>';
+  h += '<div id="qprev">' + previewHtml() + '</div><div class="err" id="qerr">' + esc(Q.err) + '</div>';
+  h += '<button class="btn" data-act="saveQ" id="qbtn"' + (Q.busy ? ' disabled' : '') + '>' + (Q.busy ? 'جارٍ الحفظ…' : 'حفظ الحركة') + '</button>';
+  return shell(h, 'حركة جديدة', S.ctx.branchName, false);
+}
+function qValidate() {
+  const c = qCalc();
+  if (!c) return 'اختر الصنف.';
+  if (!Q.from) return S.whs.length ? 'اختر المخزن.' : 'لا يوجد مخزن مُعرَّف بعد.';
+  if (!(c.qty > 0)) return 'أدخل كمية أكبر من صفر.';
+  if (Q.type === 'transfer') { if (!Q.to) return 'اختر مخزن الوجهة.'; if (Q.to === Q.from) return 'اختر مخزنًا مختلفًا للوجهة.'; }
+  if ((Q.type === 'receipt' || Q.type === 'opening_balance') && !(parseFloat(normNum(Q.cost)) > 0)) return 'أدخل تكلفة الوحدة.';
+  if (Q.type === 'waste' && !Q.waste) return 'اختر سبب الهالك.';
+  if (Q.type === 'adjustment' && !Q.note.trim()) return 'اكتب سبب التسوية.';
+  return null;
+}
+async function saveQ() {
+  if (Q.busy) return;
+  const bad = qValidate();
+  if (bad) { Q.err = bad; const e = $('#qerr'); if (e) e.textContent = bad; return; }
+  const c = qCalc();
+  const line = { item: c.it.id, warehouse: Q.from, qty: c.qty, unit: Q.unitId || c.it.unitId };
+  if (Q.type === 'transfer') line.to_warehouse = Q.to;
+  if (Q.type === 'receipt' || Q.type === 'opening_balance') line.unit_cost = parseFloat(normNum(Q.cost));
+  if (Q.type === 'waste') line.waste_reason = Q.waste;
+  if (Q.type === 'adjustment') line.direction = Q.dir;
+  const payload = { p_org: S.ctx.orgId, p_branch: S.ctx.branchId, p_type: Q.type, p_client_request_id: Q.rid, p_lines: [line], p_occurred_at: new Date().toISOString() };
+  if (Q.note.trim()) payload[Q.type === 'adjustment' ? 'p_reason' : 'p_notes'] = Q.note.trim();
+  Q.busy = true; Q.err = ''; const btn = $('#qbtn'); if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+  try {
+    const status = await API.quickMovement(payload);
+    toast(status === 'posted' ? 'سُجِّلت الحركة.' : 'أُرسلت الحركة وبانتظار الاعتماد.');
+    Q = null; go('home'); refresh(true);
+  } catch (e) {
+    Q.busy = false;
+    if (e.conn) { Queue.add(payload); toast('لا يوجد اتصال. حُفظت الحركة على الهاتف وستُرسل تلقائيًا.'); Q = null; go('home'); }
+    else { Q.err = errText(e); render(); }
+  }
+}
+function openPicker() {
+  const draw = t => {
+    const n = normAr(t); const list = S.items.filter(i => !n || normAr(i.name + ' ' + (i.code || '')).includes(n)).slice(0, 60);
+    return list.map(i => '<button class="card" data-act="chooseItem" data-id="' + esc(i.id) + '"><div class="row between"><b>' + esc(i.name) + '</b><span class="muted"><span class="num">' + fmtQty(i.onHand) + '</span> ' + esc(i.unit) + '</span></div></button>').join('') || '<div class="center">لا نتائج</div>';
+  };
+  sheet('<h3>اختر الصنف</h3><input class="in" id="pk" type="search" placeholder="ابحث عن صنف أو اكتب رمزه"><div id="pkl" style="margin-top:10px">' + draw('') + '</div>');
+  const pk = $('#pk'); pk.addEventListener('input', () => { $('#pkl').innerHTML = draw(pk.value); }); setTimeout(() => pk.focus(), 50);
+}
+
+function logView() {
+  const h = S.moves.length ? S.moves.map(t => moveCard(t, 'log')).join('') : '<div class="center">لا توجد حركات بعد</div>';
+  return shell(h, 'سجل الحركات', S.ctx.branchName, true);
+}
+function approvalsView() {
+  const h = subHead('الاعتمادات', 'more') + (S.pending.length ? S.pending.map(t => moveCard(t, 'approve')).join('') : '<div class="center">لا توجد حركات بانتظار الاعتماد</div>');
+  return shell(h, 'الاعتمادات', S.ctx.branchName, false);
+}
+function moreView() {
+  const q = Queue.all();
+  let h = '<div class="panel"><div class="kv"><span>الحساب</span><b dir="ltr">' + esc(S.session.user.email) + '</b></div>' +
+    '<div class="kv"><span>المنشأة والفرع</span><b>' + esc(S.ctx.orgName) + ' · ' + esc(S.ctx.branchName) + '</b></div>' +
+    '<div class="kv"><span>الاتصال</span><b>' + (S.online ? 'متصل' : 'لا يوجد اتصال') + '</b></div></div>';
+  if (can('stock.approve')) h += '<button class="card" data-go="approvals"><div class="row between"><b>الاعتمادات</b><span class="chip none">' + S.pending.length + '</span></div></button>';
+  h += '<button class="card" data-act="changeCtx"><b>تغيير المنشأة أو الفرع</b></button>';
+  h += '<div class="sec"><span>حركات محفوظة على الهاتف</span></div>' + (q.length ? '<div class="panel">' + q.length + ' حركة بانتظار الإرسال.</div><button class="btn" data-act="flush">إرسال الآن</button>' : '<div class="muted">لا توجد حركات بانتظار الإرسال.</div>');
+  h += '<div style="margin-top:24px"><button class="btn out" data-act="signOut">تسجيل الخروج</button></div><p class="muted">نسخة الويب التجريبية · المرحلة 2</p>';
+  return shell(h, 'المزيد', S.ctx.branchName, true);
+}
+
+/* ---------- routing and rendering ---------- */
+function parseRoute() {
+  const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  return { name: p[0] || 'home', a: p[1], b: p[2] };
+}
+function render() {
+  S.route = parseRoute();
+  const root = $('#root');
+  const keepFocus = document.activeElement && document.activeElement.id;
+  if (!S.session) { root.innerHTML = signInView(); return; }
+  if (!S.ctx) return;
+  const r = S.route;
+  let html;
+  if (r.name === 'items') html = itemsView();
+  else if (r.name === 'log') html = logView();
+  else if (r.name === 'more') html = moreView();
+  else if (r.name === 'approvals') html = approvalsView();
+  else if (r.name === 'item') html = itemView(r.a);
+  else if (r.name === 'new-item') html = newItemView();
+  else if (r.name === 'quick') {
+    if (!Q) newQ(r.a || (quickTypes()[0] || [])[0], r.b);
+    html = quickView();
+  } else html = homeView();
+  root.innerHTML = html;
+  if (r.name !== 'quick') Q = r.name === 'quick' ? Q : null;
+  if (r.name === 'item') loadItemMoves(r.a);
+  if (keepFocus && $('#' + keepFocus) && /^(sq|qq|qc|qn)$/.test(keepFocus)) $('#' + keepFocus).focus();
+}
+
+/* ---------- start-up, sign-in, context ---------- */
+async function enterContext(c) {
+  S.ctx = c; LS.set('zs.ctx', JSON.stringify(c));
+  $('#root').innerHTML = '<div class="center">جارٍ التحميل…</div>';
+  try { await loadCore(); await loadLive(); }
+  catch (e) { if (e.code === 'expired') { await doSignOut(true); return; } $('#root').innerHTML = '<div class="login"><h1>تعذّر التحميل</h1><p class="err">' + esc(errText(e)) + '</p><button class="btn" data-act="retry">إعادة المحاولة</button></div>'; return; }
+  if (!location.hash || location.hash === '#') location.hash = '#/home'; else render();
+  const q = Queue.all(); if (q.length) flush(true);
+}
+async function chooseContext(forcePick) {
+  $('#root').innerHTML = '<div class="center">جارٍ التحميل…</div>';
+  let ms;
+  try { ms = await API.memberships(); }
+  catch (e) { if (e.code === 'expired') { await doSignOut(true); return; } $('#root').innerHTML = '<div class="login"><h1>تعذّر التحميل</h1><p class="err">' + esc(errText(e)) + '</p><button class="btn" data-act="retry">إعادة المحاولة</button></div>'; return; }
+  S.ms = ms;
+  const orgs = ms.map(m => ({ kind: 'org', id: m.organization_id, name: (m.organizations && m.organizations.name_ar) || '', def: m.default_branch_id }));
+  let saved = null; try { saved = JSON.parse(LS.get('zs.ctx') || 'null'); } catch (e) {}
+  if (!forcePick && saved && orgs.some(o => o.id === saved.orgId)) { enterContext(saved); return; }
+  if (orgs.length !== 1) { S.pickOrgs = orgs; $('#root').innerHTML = contextView(orgs); return; }
+  await pickOrg(orgs[0]);
+}
+async function pickOrg(o) {
+  let br;
+  try { br = await API.branches(o.id); } catch (e) { toast(errText(e)); return; }
+  if (br.length === 1) { enterContext({ orgId: o.id, orgName: o.name, branchId: br[0].id, branchName: br[0].name_ar }); return; }
+  S.pickBranches = { org: o, list: br };
+  $('#root').innerHTML = contextView(br.map(b => ({ kind: 'branch', id: b.id, name: b.name_ar })));
+}
+async function doSignOut(expired) {
+  await API.signOut(); S.ctx = null; LS.del('zs.ctx'); Q = null;
+  $('#root').innerHTML = signInView(expired ? 'انتهت الجلسة. سجّل الدخول من جديد.' : '');
+  location.hash = '';
+}
+async function flush(silent) {
+  const r = await Queue.flush();
+  if (!silent || r.sent || r.refused.length) toast(r.sent ? 'أُرسلت ' + r.sent + ' حركة.' : (r.waiting ? 'لا يوجد اتصال. ستبقى الحركات محفوظة.' : 'لا توجد حركات بانتظار الإرسال.'));
+  r.refused.forEach(m => toast('رفض الخادم حركة محفوظة: ' + m));
+  await refresh(true);
+}
+
+/* ---------- events ---------- */
+const ACT = {
+  async signIn() {
+    const em = $('#em').value, pw = $('#pw').value, err = $('#lerr'), btn = $('#lbtn');
+    if (!em.trim() || !pw) { err.textContent = 'أدخل البريد الإلكتروني وكلمة المرور.'; return; }
+    btn.disabled = true; err.textContent = '';
+    try { await API.signIn(em, pw); await chooseContext(false); }
+    catch (e) { err.textContent = errText(e); btn.disabled = false; }
+  },
+  signOut() { doSignOut(false); },
+  retry() { S.ctx ? enterContext(S.ctx) : chooseContext(false); },
+  pickCtx(el) {
+    if (el.dataset.kind === 'org') pickOrg({ id: el.dataset.id, name: el.dataset.name });
+    else enterContext({ orgId: S.pickBranches.org.id, orgName: S.pickBranches.org.name, branchId: el.dataset.id, branchName: el.dataset.name });
+  },
+  changeCtx() { S.ctx = null; LS.del('zs.ctx'); chooseContext(true); },
+  refresh() { refresh(false); },
+  flush() { flush(false); },
+  back(el) { back(el.dataset.fb); },
+  openItem(el) { go('item/' + el.dataset.id); },
+  filter(el) { itemsUI.f = el.dataset.f; render(); },
+  quickMenu() {
+    const t = quickTypes();
+    if (!t.length) { toast('لا تملك صلاحية تسجيل حركات.'); return; }
+    sheet('<h3>حركة جديدة</h3><div class="chips">' + t.map(x => '<button class="pill" style="flex:1 1 40%" data-act="startQuick" data-t="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>');
+  },
+  startQuick(el) { closeSheet(); Q = null; go('quick/' + el.dataset.t); },
+  qtype(el) { Q.type = el.dataset.t; Q.err = ''; if (Q.type !== 'transfer') Q.to = ''; render(); },
+  qdir(el) { Q.dir = el.dataset.d; render(); },
+  qunit(el) { Q.unitId = el.dataset.u; render(); },
+  qwaste(el) { Q.waste = el.dataset.w; render(); },
+  pickItem() { openPicker(); },
+  chooseItem(el) { const it = S.items.find(i => i.id === el.dataset.id); Q.itemId = it.id; Q.unitId = it.unitId; Q.err = ''; closeSheet(); render(); },
+  saveQ() { saveQ(); },
+  closeSheet() { closeSheet(); if (askResolve) { askResolve(null); askResolve = null; } },
+  askNo() { closeSheet(); if (askResolve) { askResolve(null); askResolve = null; } },
+  askOk(el) {
+    const v = $('#askv').value.trim();
+    if (el.dataset.req === '1' && !v) { $('#aske').textContent = 'اكتب السبب.'; return; }
+    closeSheet(); if (askResolve) { askResolve(v); askResolve = null; }
+  },
+  async approve(el) {
+    try { await API.approve(el.dataset.id); toast('اعتُمدت الحركة ورُحِّلت.'); await refresh(true); } catch (e) { toast(errText(e)); }
+  },
+  async reject(el) {
+    const note = await askText('رفض الحركة', 'سبب الرفض', true, 'رفض'); if (note == null) return;
+    try { await API.reject(el.dataset.id, note); toast('رُفضت الحركة.'); await refresh(true); } catch (e) { toast(errText(e)); }
+  },
+  async reverse(el) {
+    const why = await askText('عكس الحركة', 'سبب العكس', true, 'عكس'); if (why == null) return;
+    try { await API.reverse(el.dataset.id, why); toast('عُكست الحركة بقيد جديد. الأصل باقٍ في السجل.'); await refresh(true); } catch (e) { toast(errText(e)); }
+  },
+  async saveT(el) {
+    const p = parseThresholds($('#t_c').value, $('#t_l').value, $('#t_t').value), err = $('#terr');
+    if (p.none || p.err) { err.textContent = p.err || 'أدخل الحدود الثلاثة معًا: الهدف والمنخفض والحرج.'; return; }
+    err.textContent = ''; el.disabled = true;
+    try { await API.saveThresholds(S.ctx.orgId, S.ctx.branchId, el.dataset.id, p); toast('حُفظت الحدود.'); await refresh(true); }
+    catch (e) { err.textContent = errText(e); }
+    el.disabled = false;
+  },
+  async saveItem(el) {
+    const err = $('#nerr');
+    if (!NI.name.trim()) { err.textContent = 'اكتب اسم الصنف.'; return; }
+    if (!NI.unitId) { err.textContent = 'اختر وحدة القياس الأساسية.'; return; }
+    let th = { none: true };
+    if (can('settings.stock.manage')) { th = parseThresholds(NI.c, NI.l, NI.t); if (th.err) { err.textContent = th.err; return; } }
+    el.disabled = true; err.textContent = '';
+    try {
+      const id = await API.createItem(S.ctx.orgId, NI);
+      let note = 'أُضيف الصنف.';
+      if (!th.none) { try { await API.saveThresholds(S.ctx.orgId, S.ctx.branchId, id, th); } catch (e) { note = 'أُضيف الصنف، لكن تعذّر حفظ الحدود: ' + errText(e); } }
+      Object.assign(NI, { name: '', code: '', unitId: '', catId: '', t: '', l: '', c: '' });
+      toast(note); await refresh(true); go('item/' + id);
+    } catch (e) { err.textContent = errText(e); el.disabled = false; }
+  }
+};
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]');
+  if (a && ACT[a.dataset.act]) { e.preventDefault(); ACT[a.dataset.act](a, e); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) { e.preventDefault(); go(g.dataset.go); }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'sq') { itemsUI.text = t.value; const l = $('#ilist'); if (l) l.innerHTML = itemsListHtml(); }
+  else if (t.dataset && t.dataset.q && Q) { Q[t.dataset.q] = t.value; Q.touched = true; if (t.dataset.q === 'qty') { const p = $('#qprev'); if (p) p.innerHTML = previewHtml(); } }
+  else if (t.dataset && t.dataset.ni) NI[t.dataset.ni] = t.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.qs && Q) { Q[t.dataset.qs] = t.value; Q.touched = true; if (t.dataset.qs === 'from' && Q.to === t.value) Q.to = ''; render(); }
+  else if (t.dataset && t.dataset.nis) NI[t.dataset.nis] = t.value;
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pw') ACT.signIn(); });
+window.addEventListener('hashchange', () => { S.navCount++; if (S.session && S.ctx) render(); });
+window.addEventListener('online', () => { S.online = true; if (S.session && S.ctx && Queue.all().length) flush(true); else if (S.ctx) refresh(true); });
+window.addEventListener('offline', () => { S.online = false; if (S.ctx) render(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.session && S.ctx) softRefresh(); });
+setInterval(() => { if (document.visibilityState === 'visible' && S.session && S.ctx) softRefresh(); }, 30000);
+function softRefresh() {
+  const n = S.route.name;
+  if (n === 'quick' || n === 'new-item' || $('#layer').innerHTML) return;
+  refresh(true);
+}
+
+(async function boot() {
+  try { const r = LS.get('zs.session'); if (r) S.session = JSON.parse(r); } catch (e) { S.session = null; }
+  if (!S.session) { $('#root').innerHTML = signInView(); return; }
+  await chooseContext(false);
+})();
+window.__ZICO = { S, API, Queue, gaugePos, evaluate, normAr, fmtQty };
+</script>
+</body>
+</html>
