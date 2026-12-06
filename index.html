@@ -432,6 +432,7 @@ function homeView() {
   const need = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1))).slice(0, 8);
   const q = Queue.all().length;
   let h = '';
+  if (can('stock.receive')) h += '<button class="btn" data-go="receive" id="homeRcv" style="margin-bottom:12px">استلام بضاعة بفاتورة (صورة / PDF)</button>';
   if (can('stock.approve') && S.pending.length) h += '<div class="banner"><span>' + S.pending.length + ' حركة بانتظار اعتمادك</span><button class="btn sm" data-go="approvals">مراجعة</button></div>';
   if (q) h += '<div class="banner"><span>' + q + ' حركة محفوظة على الهاتف بانتظار الإرسال</span><button class="btn sm" data-act="flush">إرسال الآن</button></div>';
   h += '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
@@ -565,6 +566,7 @@ function quickView() {
   const sel = (key, val, opts, ph) => '<select class="in" data-qs="' + key + '"><option value="">' + ph + '</option>' + opts.map(o => '<option value="' + esc(o.id) + '"' + (val === o.id ? ' selected' : '') + '>' + esc(o.name_ar || o.name) + '</option>').join('') + '</select>';
   let h = subHead(QT[Q.type] || 'حركة', 'home');
   h += '<div class="chips">' + types.map(t => '<button class="pill' + (Q.type === t[0] ? ' on' : '') + '" data-act="qtype" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+  if (Q.type === 'receipt' && can('stock.receive')) h += '<button class="card" data-go="receive" id="rcvInv"><b>استلام بفاتورة مورد (صورة أو PDF)</b><div class="muted">لبضاعة بفاتورة: صوّرها وتُقرأ الأصناف والأسعار تلقائيًا. وهذه الشاشة لصنف واحد بلا فاتورة.</div></button>';
   h += '<label class="f">الصنف</label><button class="card" data-act="pickItem" style="min-height:52px">' + (it ? '<div class="row between"><b>' + esc(it.name) + '</b><span class="muted">الرصيد <span class="num">' + fmtQty(it.onHand) + '</span> ' + esc(it.unit) + '</span></div>' : '<span class="muted">اختر الصنف…</span>') + '</button>';
   h += '<label class="f">' + (Q.type === 'transfer' ? 'من مخزن' : 'المخزن') + '</label>' + sel('from', Q.from, S.whs, 'اختر المخزن');
   if (Q.type === 'transfer') h += '<label class="f">إلى مخزن</label>' + sel('to', Q.to, S.whs.filter(w => w.id !== Q.from), 'اختر مخزن الوجهة');
@@ -745,9 +747,10 @@ const ACT = {
   quickMenu() {
     const t = quickTypes();
     if (!t.length) { toast('لا تملك صلاحية تسجيل حركات.'); return; }
-    sheet('<h3>حركة جديدة</h3><div class="chips">' + t.map(x => '<button class="pill" style="flex:1 1 40%" data-act="startQuick" data-t="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>');
+    sheet('<h3>حركة جديدة</h3>' + (can('stock.receive') ? '<button class="btn" data-act="startInv" style="margin-bottom:10px">استلام بفاتورة (صورة / PDF)</button>' : '') + '<div class="chips">' + t.map(x => '<button class="pill" style="flex:1 1 40%" data-act="startQuick" data-t="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>');
   },
   startQuick(el) { closeSheet(); Q = null; go('quick/' + el.dataset.t); },
+  startInv() { closeSheet(); go('receive'); },
   qtype(el) { Q.type = el.dataset.t; Q.err = ''; if (Q.type !== 'transfer') Q.to = ''; render(); },
   qdir(el) { Q.dir = el.dataset.d; render(); },
   qunit(el) { Q.unitId = el.dataset.u; render(); },
