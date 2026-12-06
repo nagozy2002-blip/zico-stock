@@ -657,7 +657,7 @@ function render() {
   const rk = r.name + '/' + (r.a || '') + '/' + (r.b || '');
   if (M.rk !== rk) {
     M.rk = rk; M.cache = {};
-    if (r.name !== 'receive') M.rc = null;
+    if (r.name !== 'receive' && r.name !== 'invsetup') M.rc = null;
     if (r.name !== 'order-new') M.po = null;
     if (r.name !== 'count') M.cn = null;
     if (r.name !== 'supplier') M.sf = null;
@@ -1237,10 +1237,10 @@ const PAPI = {
     return { recs, lines };
   },
   async receiptsList() {
-    const recs = await rest('goods_receipts?select=id,receipt_no,invoice_no,invoice_date,received_at,status,supplier_id,warehouse_id,po_id&' + brQ() + '&order=received_at.desc&limit=40');
+    const recs = await rest('goods_receipts?select=id,receipt_no,invoice_no,invoice_date,received_at,status,supplier_id,warehouse_id,po_id,import_job_id&' + brQ() + '&order=received_at.desc&limit=40');
     let lines = [];
     if (recs.length) lines = await rest('goods_receipt_lines?select=receipt_id,line_total&' + orgQ() + '&receipt_id=in.(' + idList(recs.map(r => r.id)) + ')');
-    return { recs, lines };
+    return { recs, lines, atts: await invAtts(recs) };
   },
   receiptLines: id => rest('goods_receipt_lines?select=line_no,po_line_id,item_id,received_qty,unit_id,unit_factor,unit_price,line_total&receipt_id=eq.' + q(id) + '&' + orgQ() + '&order=line_no'),
   async ordersList() {
@@ -1351,6 +1351,9 @@ function lineEditor(base, withPrice) {
     const us = entryUnits(it);
     const u = us.find(x => x.id === L.unitId) || us[0];
     return '<div class="panel"><div class="row between"><b>' + esc(it.name) + (L.poLine ? ' <span class="tag">من الطلب</span>' : '') + '</b><button class="ic" style="min-width:40px;min-height:40px" data-act="lnDel" data-base="' + base + '" data-i="' + i + '" aria-label="حذف">✕</button></div>' +
+      (L.src && normAr(L.src) !== normAr(it.name) ? '<div class="muted">في الفاتورة: ' + esc(L.src) + '</div>' : '') +
+      (L.note ? '<div class="warn">' + esc(L.note) + '</div>' : '') +
+      (L.check ? '<div class="warn">' + esc(L.unitNote || 'راجع الوحدة.') + ' <button class="btn sm out" data-act="lnOk" data-i="' + i + '">الوحدة صحيحة</button></div>' : '') +
       '<div class="chips">' + us.map(x => '<button class="pill' + (x.id === L.unitId ? ' on' : '') + '" style="min-height:40px" data-act="lnUnit" data-base="' + base + '" data-i="' + i + '" data-u="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '</div>' +
       '<div class="row"><div class="grow"><label class="f">الكمية</label><input class="in" inputmode="decimal" dir="ltr" data-b="' + base + '.lines.' + i + '.qty" data-u="lnTotals" value="' + esc(L.qty) + '"></div>' +
       (withPrice ? '<div class="grow"><label class="f">سعر ' + esc(u.name) + ' (د.ل)</label><input class="in" inputmode="decimal" dir="ltr" data-b="' + base + '.lines.' + i + '.price" data-u="lnTotals" value="' + esc(L.price) + '"></div>' : '') + '</div>' +
@@ -1391,7 +1394,7 @@ Object.assign(MOD.acts, {
     closeSheet(); render();
   },
   lnDel(el) { M[el.dataset.base].lines.splice(parseInt(el.dataset.i, 10), 1); render(); },
-  lnUnit(el) { M[el.dataset.base].lines[parseInt(el.dataset.i, 10)].unitId = el.dataset.u; render(); }
+  lnUnit(el) { const L = M[el.dataset.base].lines[parseInt(el.dataset.i, 10)]; L.unitId = el.dataset.u; L.check = false; L.unitNote = ''; render(); }
 });
 function unitFactor(it, unitId) { const u = entryUnits(it).find(x => x.id === unitId); return u ? u.f : 1; }
 function linesValidate(B, withPrice) {
@@ -1407,7 +1410,7 @@ const linesTotal = B => sumBy(B.lines, L => (parseFloat(normNum(L.qty)) || 0) * 
 
 /* ---------- goods receipts ---------- */
 function newRc(pre) {
-  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], note: '', po: (pre && pre.po) || null, prices: {}, err: '', busy: false };
+  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], unm: [], inv: {}, note: '', po: (pre && pre.po) || null, prices: {}, err: '', busy: false };
   if (pre && pre.lines) M.rc.lines = pre.lines;
   if (M.rc.supplier) MOD.chg.supSel({ dataset: { base: 'rc' }, value: M.rc.supplier });
 }
@@ -1424,11 +1427,11 @@ MOD.routes.receive = r => {
       newRc({ supplier: po.supplier_id, po: po.id, lines: L });
     }
   } else if (!M.rc) { newRc(M.pre); M.pre = null; }
-  const R = M.rc; let h = '';
+  const R = M.rc; let h = invBox(R);
   h += '<label class="f">المورد</label><select class="in" data-b="rc.supplier" data-ch="supSel" data-base="rc"' + (R.po ? ' disabled' : '') + '><option value="">اختر المورد</option>' + activeSups().concat((M.sups || []).filter(s => !s.is_active && s.id === R.supplier)).map(s => '<option value="' + esc(s.id) + '"' + (R.supplier === s.id ? ' selected' : '') + '>' + esc(s.name_ar) + '</option>').join('') + '</select>';
   h += '<div class="row"><div class="grow"><label class="f">رقم الفاتورة</label><input class="in" data-b="rc.invoice" dir="ltr" value="' + esc(R.invoice) + '"></div><div class="grow"><label class="f">تاريخ الفاتورة</label><input class="in" type="date" data-b="rc.invDate" dir="ltr" value="' + esc(R.invDate) + '"></div></div>';
   h += '<label class="f">المخزن</label>' + selectHtml('rc.wh', R.wh, S.whs, 'اختر المخزن');
-  h += '<div class="sec"><span>الأصناف</span><a data-act="lnPick" data-base="rc">+ إضافة صنف</a></div>' + lineEditor('rc', true);
+  h += '<div class="sec"><span>الأصناف</span><a data-act="lnPick" data-base="rc">+ إضافة صنف</a></div>' + lineEditor('rc', true) + unmBlock(R);
   h += '<div class="panel ink"><div class="row between"><span>إجمالي الفاتورة</span><b class="num" style="font-size:24px" id="lt-total-rc">' + money(linesTotal(R)) + '</b></div></div>';
   h += '<label class="f">ملاحظة (اختياري)</label><textarea class="in" data-b="rc.note">' + esc(R.note) + '</textarea>';
   h += '<div class="err" id="rcerr">' + esc(R.err) + '</div><button class="btn" data-act="rcSave" id="rcbtn">حفظ وترحيل إلى المخزون</button>';
@@ -1439,6 +1442,8 @@ function rcValidate() {
   const R = M.rc;
   if (!R.supplier) return 'اختر المورد.';
   if (!R.wh) return 'اختر المخزن.';
+  if ((R.unm || []).length) return 'في الفاتورة أصناف لم تُطابَق بعد. اختر الصنف المقابل لها أو تجاهل السطر.';
+  const un = R.lines.find(L => L.check); if (un) { const it = itemById(un.item); return 'راجع وحدة الصنف: ' + (it ? it.name : '') + ' (اضغط الوحدة الصحيحة).'; }
   return linesValidate(R, true);
 }
 async function postReceipt(rec, dbLines) {
@@ -1465,10 +1470,12 @@ MOD.acts.rcSave = async function (el) {
     if (!R.no) R.no = await rpc('next_doc_no', { p_org: S.ctx.orgId, p_prefix: 'GRN' });
     const rec = { id: R.rid, organization_id: S.ctx.orgId, branch_id: S.ctx.branchId, warehouse_id: R.wh, supplier_id: R.supplier, po_id: R.po || null, receipt_no: R.no,
       invoice_no: R.invoice.trim() || null, invoice_date: R.invDate || null, status: 'draft', notes: R.note.trim() || null, created_by: S.session.user.id };
+    if (R.inv && R.inv.jobId) rec.import_job_id = R.inv.jobId;
     await rest('goods_receipts?on_conflict=id', postBody(rec, 'resolution=merge-duplicates,return=minimal'));
     const db = R.lines.map((L, i) => { const it = itemById(L.item); return { organization_id: S.ctx.orgId, receipt_id: R.rid, line_no: i + 1, po_line_id: L.poLine || null, item_id: L.item, received_qty: parseFloat(normNum(L.qty)), unit_id: L.unitId, unit_factor: unitFactor(it, L.unitId), unit_price: parseFloat(normNum(L.price)) }; });
     await rest('goods_receipt_lines?on_conflict=receipt_id,line_no', postBody(db, 'resolution=merge-duplicates,return=minimal'));
     const st = await postReceipt(rec, db);
+    if (st === 'posted') await invCommit(rec.id, rec.import_job_id, rec.supplier_id);
     if (R.po) { try { await refreshPoStatus(R.po); } catch (x) {} }
     M.rc = null; dropCache(); M.sups = M.sups;
     toast(st === 'posted' ? 'رُحِّلت الفاتورة وزاد المخزون.' : 'أُرسلت الحركة وبانتظار الاعتماد. الفاتورة محفوظة كمسودة.');
@@ -1484,13 +1491,13 @@ MOD.routes.receipts = () => {
   const e = loadOnce('rcs', async () => { await ensureSuppliers(); return PAPI.receiptsList(); });
   if (!e) return modPage('فواتير الاستلام', loadingHtml);
   if (e.err) return modPage('فواتير الاستلام', errHtml(e.err));
-  const { recs, lines } = e.data;
+  const { recs, lines, atts } = e.data;
   let h = can('stock.receive') ? '<button class="btn" data-go="receive">+ استلام جديد</button>' : '';
   h += '<div style="margin-top:12px">' + (recs.length ? recs.map(x => {
     const tot = sumBy(lines.filter(l => l.receipt_id === x.id), l => num(l.line_total));
     return '<div class="panel"><div class="row between"><b>' + esc(supName(x.supplier_id) || '—') + '</b><span class="tag">' + esc(RC_ST[x.status] || x.status) + '</span></div>' +
       '<div class="muted"><span class="num">' + esc(x.invoice_no || x.receipt_no || '—') + '</span> · <span class="num">' + esc(fmtD(x.invoice_date || x.received_at)) + '</span> · ' + esc(whName(x.warehouse_id)) + '</div>' +
-      '<div class="row between" style="margin-top:6px"><b class="num">' + money(tot) + ' د.ل</b><button class="btn sm out" data-act="rcView" data-id="' + esc(x.id) + '">عرض</button></div>' +
+      '<div class="row between" style="margin-top:6px"><b class="num">' + money(tot) + ' د.ل</b><span><button class="btn sm out" data-act="rcView" data-id="' + esc(x.id) + '">عرض</button>' + (invFileOf(x, atts) ? ' <button class="btn sm out" data-act="rcFile" data-id="' + esc(x.id) + '">📎 الفاتورة</button>' : '') + '</span></div>' +
       (x.status === 'draft' && can('stock.receive') ? '<div class="warn">الفاتورة لم تُرحَّل إلى المخزون بعد.</div><div class="row"><button class="btn sm" data-act="rcRetry" data-id="' + esc(x.id) + '">ترحيل</button><button class="btn sm danger" data-act="rcCancel" data-id="' + esc(x.id) + '">إلغاء</button></div>' : '') + '</div>';
   }).join('') : '<div class="center">لا توجد فواتير استلام بعد.</div>') + '</div>';
   return modPage('فواتير الاستلام', h);
@@ -1508,7 +1515,7 @@ Object.assign(MOD.acts, {
     el.disabled = true;
     try {
       const rec = (M.cache.rcs.data.recs || []).find(x => x.id === el.dataset.id); const ls = await PAPI.receiptLines(rec.id);
-      const st = await postReceipt(rec, ls); if (rec.po_id) { try { await refreshPoStatus(rec.po_id); } catch (x) {} }
+      const st = await postReceipt(rec, ls); if (st === 'posted') await invCommit(rec.id, rec.import_job_id, rec.supplier_id); if (rec.po_id) { try { await refreshPoStatus(rec.po_id); } catch (x) {} }
       dropCache(); toast(st === 'posted' ? 'رُحِّلت الفاتورة.' : 'بانتظار الاعتماد.'); await refresh(true); render();
     } catch (e) { toast(errText(e)); el.disabled = false; }
   },
@@ -1778,7 +1785,7 @@ MOD.routes.data = () => {
     '<button class="card" data-act="dtMoves"><b>سجل الحركات</b><div class="muted">حسب الفترة المختارة أدناه</div></button>' +
     '<div class="chips">' + PERIODS.map(p => '<button class="pill' + ((M.dtPer || '30') === p[0] ? ' on' : '') + '" style="min-height:40px" data-act="dtPer" data-p="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
     (can('purchasing.view') ? '<button class="card" data-act="dtSups"><b>الموردون</b><div class="muted">الاسم والهاتف ومهلة الدفع</div></button>' : '');
-  h += '<div class="sec"><span>النسخة الاحتياطية الكاملة</span></div><div class="panel"><div class="muted">ملف واحد من نوع <bdi>JSON</bdi> يحوي كل بيانات المنشأة التي تملك صلاحية قراءتها: الأصناف والأرصدة والحركات والموردين والفواتير والطلبات والجرد. احفظه في مكان آمن مثل <bdi>Drive</bdi> أو تطبيق الملفات.</div>' +
+  h += '<div class="sec"><span>النسخة الاحتياطية الكاملة</span></div><div class="panel"><div class="muted">ملف واحد من نوع <bdi>JSON</bdi> يحوي كل بيانات المنشأة التي تملك صلاحية قراءتها: الأصناف والأرصدة والحركات والموردين والفواتير والطلبات والجرد. احفظه في مكان آمن مثل <bdi>Drive</bdi> أو تطبيق الملفات. صور الفواتير وملفات <bdi>PDF</bdi> المرفقة تبقى في <bdi>Supabase</bdi> ولا تدخل في هذا الملف.</div>' +
     '<div class="warn" style="margin-top:8px">هذه نسخة للحفظ والمراجعة. استعادتها إلى قاعدة البيانات تتم بإشراف فني، وليست زرًا في التطبيق.</div>' +
     '<div class="err" id="bkerr"></div><div id="bkprog" class="muted"></div><button class="btn" data-act="dtBackup" id="bkbtn">تنزيل نسخة احتياطية الآن</button></div>';
   if (can('catalog.manage')) h += '<div class="sec"><span>استيراد أصناف من ملف CSV</span></div>' + importHtml();
@@ -1908,6 +1915,280 @@ Object.assign(MOD.acts, {
   }
 });
 document.addEventListener('input', e => { if (e.target.id === 'itext') M.imText = e.target.value; });
+
+/* ====== supplier invoice by photo or PDF ======
+   The file is kept with the receipt (private bucket "documents", row in "attachments"). Reading its lines is done by the
+   Edge Function "read-invoice" (Claude). The function only returns text: the lines are put into the receipt form, matched to
+   the item list, and a person reviews and saves. The raw answer and the reviewed lines are kept in import_jobs / import_job_lines. */
+const FN_SRC = "// ZICO STOCK · Edge Function \"read-invoice\"\n// Reads a supplier invoice (photo or PDF) with Claude and returns its lines as JSON. Nothing is written to the\n// database here: the app shows the result for review and only a person saves it.\n//\n// Setup (once): Supabase > Edge Functions > Deploy a new function > name \"read-invoice\" > paste this file.\n//   Secrets: ANTHROPIC_API_KEY (required). ZICO_AI_MODEL (optional, default below).\n//   Turn \"Verify JWT\" off for this function: it checks the user and the permission itself.\n\nconst CORS = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',\n  'Access-Control-Allow-Methods': 'POST, OPTIONS'\n};\nconst json = (status, body) => new Response(JSON.stringify(body), { status, headers: Object.assign({}, CORS, { 'Content-Type': 'application/json' }) });\nconst fail = (status, error, message) => json(status, { ok: false, error, message });\n\nconst MAX_B64 = 14000000;\nconst MAX_ITEMS = 1500;\n\nconst TOOL = {\n  name: 'record_invoice',\n  description: 'Record what is printed or written on the supplier invoice.',\n  input_schema: {\n    type: 'object',\n    properties: {\n      is_invoice: { type: 'boolean', description: 'false when the file is not a supplier invoice or delivery note' },\n      supplier_name: { type: ['string', 'null'], description: 'supplier name as written on the invoice' },\n      supplier_no: { type: ['integer', 'null'], description: 'number of the matching supplier in the supplier list, or null' },\n      invoice_no: { type: ['string', 'null'] },\n      invoice_date: { type: ['string', 'null'], description: 'YYYY-MM-DD' },\n      currency: { type: ['string', 'null'], description: 'currency written on the invoice, for example LYD' },\n      total: { type: ['number', 'null'], description: 'grand total of the invoice' },\n      confidence: { type: 'number', description: 'overall confidence 0 to 1' },\n      lines: {\n        type: 'array',\n        items: {\n          type: 'object',\n          properties: {\n            description: { type: 'string', description: 'item name exactly as written' },\n            qty: { type: ['number', 'null'] },\n            unit: { type: ['string', 'null'], description: 'unit exactly as written (for example كجم, كرتون, حبة)' },\n            unit_price: { type: ['number', 'null'], description: 'price of one unit as written' },\n            line_total: { type: ['number', 'null'] },\n            item_no: { type: ['integer', 'null'], description: 'number of the matching item in the item list, or null when not clearly the same item' },\n            confidence: { type: 'number', description: '0 to 1 for this line' },\n            note: { type: ['string', 'null'], description: 'anything unclear about this line' }\n          },\n          required: ['description']\n        }\n      },\n      warnings: { type: 'array', items: { type: 'string' }, description: 'short notes: unreadable parts, discounts, tax, transport lines left out' }\n    },\n    required: ['is_invoice', 'lines']\n  }\n};\n\nconst SYSTEM = [\n  'You read supplier invoices for a restaurant inventory system. The invoices are usually in Arabic (sometimes English), printed or handwritten, in Libyan dinar.',\n  'Record only what is written on the document. Never invent a number, a name or a date. If something is unreadable, leave it null and say so in the warnings.',\n  'Convert Arabic-Indic digits to ordinary digits. Dates as YYYY-MM-DD.',\n  'Each goods line is one entry in lines. Keep the quantity and the unit exactly as invoiced (do not convert units). unit_price is the price of one invoiced unit; if only the line total is shown, give line_total and leave unit_price null.',\n  'Leave out lines that are not goods (delivery fee, tax, discount, rounding) and mention them in the warnings.',\n  'item_no and supplier_no: choose the number from the lists given in the message only when it is clearly the same item or supplier (spelling and dialect differences are fine; a different product is not). Otherwise null.'\n].join('\\n');\n\nasync function authorize(req, orgId) {\n  const auth = req.headers.get('Authorization') || '';\n  if (!/^Bearer\\s+\\S+/.test(auth)) return false;\n  const base = Deno.env.get('SUPABASE_URL');\n  const anon = Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '';\n  if (!base || !anon) return false;\n  const who = await fetch(base + '/auth/v1/user', { headers: { apikey: anon, Authorization: auth } });\n  if (!who.ok) return false;\n  const user = await who.json();\n  if (!user || !user.id) return false;\n  for (const perm of ['stock.receive', 'imports.run']) {\n    const r = await fetch(base + '/rest/v1/rpc/has_permission', {\n      method: 'POST',\n      headers: { apikey: anon, Authorization: auth, 'Content-Type': 'application/json' },\n      body: JSON.stringify({ p_org: orgId, p_perm: perm })\n    });\n    if (r.ok && (await r.json()) === true) return true;\n  }\n  return false;\n}\n\nfunction upstreamMessage(status, body) {\n  const raw = JSON.stringify(body || '').toLowerCase();\n  if (status === 401 || status === 403) return 'مفتاح الذكاء الاصطناعي غير صالح. راجع السر ANTHROPIC_API_KEY في Supabase.';\n  if (raw.includes('credit balance')) return 'رصيد حساب الذكاء الاصطناعي غير كافٍ. اشحن الرصيد من console.anthropic.com.';\n  if (status === 429) return 'تجاوزت الحد المسموح مؤقتًا. أعد المحاولة بعد دقيقة.';\n  if (status === 529 || status >= 500) return 'خدمة الذكاء الاصطناعي مشغولة. أعد المحاولة بعد قليل.';\n  if (status === 413) return 'الملف كبير على القراءة. صوّر الفاتورة من جديد بحجم أصغر.';\n  return 'تعذّرت قراءة الفاتورة (' + status + ').';\n}\n\nasync function handle(req) {\n  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });\n  if (req.method !== 'POST') return fail(405, 'method', 'طريقة الطلب غير مسموحة.');\n  let body;\n  try { body = await req.json(); } catch (e) { return fail(400, 'bad_request', 'الطلب غير صالح.'); }\n  const orgId = body && body.org_id;\n  if (!orgId || typeof orgId !== 'string') return fail(400, 'bad_request', 'الطلب ناقص.');\n  if (!(await authorize(req, orgId))) return fail(403, 'unauthorized', 'لا تملك صلاحية قراءة الفواتير. سجّل الدخول من جديد أو راجع المدير.');\n\n  const key = Deno.env.get('ANTHROPIC_API_KEY');\n  if (!key) return fail(500, 'no_key', 'مفتاح الذكاء الاصطناعي غير مضبوط. أضف السر ANTHROPIC_API_KEY في Supabase.');\n\n  const mime = body.mime;\n  const data = body.data;\n  if (typeof data !== 'string' || !data) return fail(400, 'bad_request', 'لم يصل ملف.');\n  if (data.length > MAX_B64) return fail(413, 'too_large', 'الملف كبير. استخدم صورة أصغر أو PDF أقل حجمًا.');\n  let block;\n  if (mime === 'application/pdf') block = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } };\n  else if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') block = { type: 'image', source: { type: 'base64', media_type: mime, data } };\n  else return fail(400, 'bad_request', 'نوع الملف غير مدعوم. استخدم صورة أو PDF.');\n\n  const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];\n  const sups = Array.isArray(body.suppliers) ? body.suppliers.slice(0, 300) : [];\n  const clean = s => String(s == null ? '' : s).replace(/[\\r\\n|]+/g, ' ').slice(0, 80);\n  const prompt = [\n    'Read this supplier invoice and call record_invoice.',\n    '',\n    'Supplier list (number | name):',\n    sups.map(s => s.n + ' | ' + clean(s.name)).join('\\n') || '(empty)',\n    '',\n    'Item list (number | name | unit):',\n    items.map(i => i.n + ' | ' + clean(i.name) + ' | ' + clean(i.unit)).join('\\n') || '(empty)'\n  ].join('\\n');\n\n  let res;\n  try {\n    res = await fetch('https://api.anthropic.com/v1/messages', {\n      method: 'POST',\n      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },\n      body: JSON.stringify({\n        model: Deno.env.get('ZICO_AI_MODEL') || 'claude-sonnet-5-5',\n        max_tokens: 8000,\n        system: SYSTEM,\n        tools: [TOOL],\n        tool_choice: { type: 'tool', name: 'record_invoice' },\n        messages: [{ role: 'user', content: [block, { type: 'text', text: prompt }] }]\n      })\n    });\n  } catch (e) { return fail(502, 'ai_unreachable', 'تعذّر الوصول إلى خدمة الذكاء الاصطناعي. أعد المحاولة.'); }\n\n  let out = null;\n  try { out = await res.json(); } catch (e) { out = null; }\n  if (!res.ok) return fail(502, 'ai_failed', upstreamMessage(res.status, out));\n  const use = out && Array.isArray(out.content) ? out.content.find(b => b && b.type === 'tool_use') : null;\n  if (!use || !use.input || !Array.isArray(use.input.lines)) return fail(502, 'ai_failed', 'لم تُرجع الخدمة نتيجة مفهومة. أعد المحاولة بصورة أوضح.');\n  const inv = use.input;\n  if (out.stop_reason === 'max_tokens') (inv.warnings = inv.warnings || []).push('الفاتورة طويلة وقد تكون القراءة ناقصة. راجع آخر الأصناف.');\n  return json(200, { ok: true, invoice: inv, usage: out.usage || null });\n}\n\nDeno.serve(handle);\n";
+const INV_MAX_PDF = 9 * 1024 * 1024;
+const INV_MAX_FILE = 30 * 1024 * 1024;
+const INV_SETUP_CODES = ['nofn', 'no_key', 'jwt'];
+
+const invNorm = s => normAr(s).replace(/[.\s‎‏]/g, '');
+const INV_ALIAS = (() => {
+  const a = {
+    g: ['جم', 'غ', 'جرام', 'غرام', 'gm', 'g', 'gr'],
+    kg: ['كجم', 'كغ', 'كغم', 'كيلو', 'كيلوجرام', 'كيلوغرام', 'kg', 'kgs'],
+    ml: ['مل', 'ملل', 'مللتر', 'ملليلتر', 'ml'],
+    l: ['لتر', 'ل', 'لترات', 'l', 'lt', 'ltr', 'liter', 'litre'],
+    piece: ['قطعة', 'قطع', 'حبة', 'حبات', 'وحدة', 'pc', 'pcs', 'piece', 'unit'],
+    dozen: ['دزينة', 'دستة', 'دسته', 'dozen', 'doz']
+  };
+  a.pc = a.piece;
+  const o = {}; Object.keys(a).forEach(k => { o[k] = a[k].map(invNorm); }); return o;
+})();
+
+/* the unit of an invoice line among the units this item can be received in; null when it is not clearly one of them */
+function invUnit(it, raw) {
+  const n = invNorm(raw); if (!n) return null;
+  const us = entryUnits(it);
+  const byName = us.find(u => invNorm(u.name) === n); if (byName) return byName;
+  return us.find(u => { const su = S.units.find(x => x.id === u.id); const code = su ? String(su.code || '').toLowerCase() : ''; return code && ((INV_ALIAS[code] || []).includes(n) || invNorm(code) === n); }) || null;
+}
+/* a name that equals one in the list, or is contained in exactly one of them */
+function invUniq(name, list, get) {
+  const n = normAr(name).trim(); if (n.length < 2) return null;
+  const eq = list.filter(x => normAr(get(x)).trim() === n); if (eq.length === 1) return eq[0];
+  if (eq.length > 1) return null;
+  const part = list.filter(x => { const m = normAr(get(x)).trim(); return m.length > 3 && n.length > 3 && (m.includes(n) || n.includes(m)); });
+  return part.length === 1 ? part[0] : null;
+}
+const invRound = v => Math.round(v * 10000) / 10000;
+
+/* one invoice line -> one receipt line for a chosen item */
+function invLine(row, it) {
+  const u = invUnit(it, row.unitRaw);
+  const L = { item: it.id, unitId: u ? u.id : it.unitId, qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', check: !u, unitNote: '', note: '', src: row.desc, fromInv: true, raw: row };
+  if (!u) L.unitNote = row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '» ليست من وحدات هذا الصنف. اضغط الوحدة الصحيحة.' : 'لم تُذكر وحدة في الفاتورة. اضغط الوحدة الصحيحة.';
+  const notes = [];
+  if (!(row.qty > 0)) notes.push('الكمية غير واضحة.');
+  if (row.price == null || !(row.price >= 0)) notes.push('السعر غير واضح.');
+  if (row.conf != null && row.conf < 0.7) notes.push('قراءة غير مؤكدة، راجع السطر.');
+  if (row.note) notes.push(row.note);
+  L.note = notes.join(' ');
+  return L;
+}
+function invRow(l) {
+  const qty = l.qty == null ? NaN : Number(l.qty); let price = l.unit_price == null ? NaN : Number(l.unit_price); const tot = l.line_total == null ? NaN : Number(l.line_total);
+  if (!(price >= 0) && tot >= 0 && qty > 0) price = tot / qty;
+  const conf = l.confidence == null ? null : Number(l.confidence);
+  return { desc: String(l.description || '').trim(), qty: qty > 0 ? qty : null, unitRaw: String(l.unit || '').trim(), price: price >= 0 ? price : null, conf: isFinite(conf) ? conf : null, note: String(l.note || '').trim() };
+}
+
+/* puts what was read into the receipt form; returns the notes to show */
+function invApply(R, inv, cat, sups) {
+  const warn = (inv.warnings || []).map(String);
+  const sn = Number.isInteger(inv.supplier_no) ? sups[inv.supplier_no - 1] : null;
+  const sup = sn || (inv.supplier_name ? invUniq(inv.supplier_name, activeSups(), s => s.name_ar) : null);
+  if (sup) {
+    if (!R.supplier) R.supplier = sup.id;
+    else if (R.supplier !== sup.id) warn.push('المورد في الفاتورة «' + (inv.supplier_name || sup.name_ar) + '» يختلف عن المورد المختار. تأكد أنها فاتورة هذا المورد.');
+  } else if (inv.supplier_name && !R.supplier) warn.push('المورد في الفاتورة «' + inv.supplier_name + '» غير موجود في قائمة الموردين. اختره من القائمة، أو أضفه من قسم الموردين أولًا.');
+  if (inv.invoice_no && !R.invoice) R.invoice = String(inv.invoice_no).trim();
+  if (inv.invoice_date && /^\d{4}-\d{2}-\d{2}$/.test(inv.invoice_date) && inv.invoice_date <= today()) R.invDate = inv.invoice_date;
+  const lines = [], unm = [];
+  (inv.lines || []).forEach(l => {
+    const row = invRow(l); if (!row.desc) return;
+    const it = Number.isInteger(l.item_no) ? cat[l.item_no - 1] : null;
+    if (it) lines.push(invLine(row, it)); else unm.push(Object.assign({ id: uuid() }, row));
+  });
+  R.lines = R.lines.filter(x => !x.fromInv).concat(lines);
+  R.unm = unm;
+  const sum = sumBy(lines.concat(unm.map(u => ({ qty: u.qty, price: u.price }))), x => (parseFloat(normNum(x.qty)) || 0) * (parseFloat(normNum(x.price)) || 0));
+  const tot = inv.total == null ? NaN : Number(inv.total);
+  if (tot > 0 && Math.abs(sum - tot) / tot > 0.01) warn.push('مجموع الأصناف (' + money(sum) + ') لا يطابق إجمالي الفاتورة (' + money(tot) + '). قد يكون هناك خصم أو ضريبة أو سطر ناقص أو خطأ في القراءة.');
+  if (inv.currency && !/lyd|د\.?\s?ل|دينار/i.test(inv.currency)) warn.push('عملة الفاتورة «' + inv.currency + '» وليست الدينار الليبي. تأكد من الأسعار.');
+  return { warn, n: lines.length + unm.length };
+}
+
+/* ---------- files and the Edge Function ---------- */
+async function invSha(buf) { const d = await crypto.subtle.digest('SHA-256', buf); return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function invB64(blob) {
+  const u8 = new Uint8Array(await blob.arrayBuffer()); let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function invStore(blob, mime, ext, name, sha, entType, entId) {
+  const id = uuid(); const path = S.ctx.orgId + '/' + entType + '/' + id + '-invoice.' + ext;
+  await storage('POST', '/object/documents/' + path, blob, { 'Content-Type': mime });
+  await rest('attachments', postBody({ id, organization_id: S.ctx.orgId, entity_type: entType, entity_id: entId, storage_bucket: 'documents', storage_path: path, file_name: String(name || 'invoice.' + ext).slice(0, 120), mime_type: mime, size_bytes: blob.size, sha256: sha, uploaded_by: S.session.user.id }, 'return=minimal'));
+  return id;
+}
+async function invFn(payload) {
+  if (S.session && S.session.expires_at * 1000 - Date.now() < 60000) await refreshSession();
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null; const tm = ctl ? setTimeout(() => ctl.abort(), 150000) : null;
+  let res;
+  try { res = await doFetch(CFG.url + '/functions/v1/read-invoice', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + S.session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctl ? ctl.signal : undefined }); }
+  catch (e) { throw new ApiError(e && e.name === 'AbortError' ? 'استغرقت القراءة وقتًا طويلًا. أعد المحاولة.' : 'لا يوجد اتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.', { conn: true }); }
+  finally { if (tm) clearTimeout(tm); }
+  const txt = await res.text(); let d = null; try { d = JSON.parse(txt); } catch (e) { d = null; }
+  if (res.ok && d && d.ok && d.invoice) return d;
+  if (res.status === 404 && (!d || d.code === 'NOT_FOUND' || !d.error)) throw new ApiError('قراءة الفاتورة غير مفعّلة بعد في مشروعك.', { code: 'nofn' });
+  if (d && d.error === 'no_key') throw new ApiError(d.message, { code: 'no_key' });
+  if (d && d.error && d.message) throw new ApiError(d.message, { code: d.error });
+  if (d && /invalid jwt/i.test(d.message || '')) throw new ApiError('رفضت Supabase الطلب (Invalid JWT). أطفئ خيار Verify JWT لدالة read-invoice.', { code: 'jwt' });
+  if (res.status === 401 || res.status === 403) throw new ApiError('تعذّر التحقق من صلاحيتك لقراءة الفواتير. سجّل الدخول من جديد.', { code: 'fn_auth' });
+  throw new ApiError('تعذّرت قراءة الفاتورة. أعد المحاولة.', { code: 'fn_fail' });
+}
+
+/* ---------- the whole step: prepare, keep the file, read, fill the form ---------- */
+async function invProcess(file, read) {
+  const R = M.rc; if (!R || (R.inv && R.inv.busy)) return;
+  if (R.po) read = false;
+  const I = R.inv = { busy: true, step: 'تجهيز الملف…', err: '', warn: [], file, read, att: null, jobId: null, done: false, n: 0, setup: false };
+  const paint = s => { I.step = s; if (M.rc === R) render(); };
+  render();
+  let failedJob = null;
+  try {
+    const isPdf = /pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+    if (!isPdf && !/^image\//i.test(file.type || '')) throw new Error('اختر صورة أو ملف PDF.');
+    if (file.size > INV_MAX_FILE) throw new Error('الملف كبير جدًا.');
+    if (isPdf && file.size > INV_MAX_PDF) throw new Error('ملف PDF أكبر من 9 ميغابايت. اختر ملفًا أصغر أو صوّر الفاتورة.');
+    const shaOrig = await invSha(await file.arrayBuffer());
+    let blob = file, mime = 'application/pdf', ext = 'pdf';
+    if (!isPdf) { blob = await shrinkImage(file, 1800); mime = 'image/jpeg'; ext = 'jpg'; }
+    const shaStored = isPdf ? shaOrig : await invSha(await blob.arrayBuffer());
+
+    let prior = null;
+    if (read) {
+      try { prior = first(await rest('import_jobs?select=id,status,attachment_id,extracted&' + orgQ() + '&file_sha256=eq.' + shaOrig + '&status=not.in.(rejected,failed)&limit=1')) || null; } catch (e) { prior = null; }
+      if (prior && prior.status === 'committed') throw new Error('سبق ترحيل هذه الفاتورة. لا حاجة لقراءتها مرة ثانية.');
+    }
+    const newJob = uuid(); const jobId = prior ? prior.id : newJob;
+    let attId = prior ? prior.attachment_id : null;
+    if (!attId) {
+      paint('جارٍ حفظ الملف…');
+      try { attId = await invStore(blob, mime, ext, file.name, shaStored, read ? 'import_jobs' : 'goods_receipts', read ? jobId : R.rid); }
+      catch (e) { attId = null; I.warn.push((e && e.code === 'nobucket' ? 'مخزن المرفقات غير مُفعَّل في قاعدة البيانات (ملف 0010)' : 'تعذّر حفظ ملف الفاتورة') + '. لن يُحفظ الملف مع الفاتورة.'); }
+    }
+    if (attId) I.att = { id: attId, name: file.name || ('invoice.' + ext) };
+
+    if (read) {
+      let haveJob = !!prior;
+      if (!prior && attId) {
+        try { await rest('import_jobs', postBody({ id: jobId, organization_id: S.ctx.orgId, branch_id: S.ctx.branchId, source: isPdf ? 'pdf_invoice' : 'camera_image', status: 'processing', attachment_id: attId, file_sha256: shaOrig, supplier_id: R.supplier || null, created_by: S.session.user.id }, 'return=minimal')); haveJob = true; }
+        catch (e) { I.warn.push('تعذّر حفظ سجل القراءة. ستُقرأ الفاتورة ولن تُربط بسجل الاستيراد.'); }
+      }
+      let cat = S.items.slice(0, 1500), sups = activeSups();
+      const snap = { item_ids: cat.map(i => i.id), supplier_ids: sups.map(x => x.id) };
+      let inv;
+      if (prior && prior.extracted) {
+        /* an earlier reading of the same file: its numbers point into the lists as they were then */
+        inv = prior.extracted; const z = inv.zico;
+        cat = z && Array.isArray(z.item_ids) ? z.item_ids.map(id => itemById(id) || null) : [];
+        sups = z && Array.isArray(z.supplier_ids) ? z.supplier_ids.map(id => (M.sups || []).find(x => x.id === id) || null) : [];
+      } else {
+        paint('جارٍ قراءة الفاتورة… قد يستغرق نصف دقيقة');
+        if (haveJob && !prior) failedJob = jobId;
+        const d = await invFn({ org_id: S.ctx.orgId, mime, data: await invB64(blob), items: cat.map((it, i) => ({ n: i + 1, name: it.name, unit: it.unit })), suppliers: sups.map((s, i) => ({ n: i + 1, name: s.name_ar })) });
+        inv = d.invoice; failedJob = null;
+      }
+      if (inv.is_invoice === false) {
+        if (haveJob) { try { await rest('import_jobs?id=eq.' + q(jobId) + '&' + orgQ(), patchBody({ status: 'rejected', extracted: inv, error_message: 'not an invoice' })); } catch (e) {} }
+        throw new Error('هذا الملف لا يبدو فاتورة مورد. صوّر الفاتورة من جديد.');
+      }
+      const out = invApply(R, inv, cat, sups);
+      I.warn = I.warn.concat(out.warn); I.n = out.n; I.done = true; I.read = true;
+      if (haveJob) I.jobId = jobId;
+      if (haveJob && !(prior && prior.extracted)) {
+        try {
+          await rest('import_jobs?id=eq.' + q(jobId) + '&' + orgQ(), patchBody({ extracted: Object.assign({}, inv, { zico: snap }), overall_confidence: inv.confidence >= 0 && inv.confidence <= 1 ? inv.confidence : null, status: 'needs_review', supplier_id: R.supplier || null }));
+          const rows = (inv.lines || []).map((l, i) => { const row = invRow(l); const it = Number.isInteger(l.item_no) ? cat[l.item_no - 1] : null; const u = it ? invUnit(it, row.unitRaw) : null;
+            return { organization_id: S.ctx.orgId, import_job_id: jobId, line_no: i + 1, description_raw: row.desc || '—', qty_raw: row.qty, unit_raw: row.unitRaw || null, unit_price_raw: row.price, matched_item_id: it ? it.id : null, matched_unit_id: u ? u.id : null, match_confidence: row.conf != null && row.conf >= 0 && row.conf <= 1 ? row.conf : null, issues: it && !u ? ['unit_mismatch'] : [] }; });
+          if (rows.length) await rest('import_job_lines?on_conflict=import_job_id,line_no', postBody(rows, 'resolution=merge-duplicates,return=minimal'));
+        } catch (e) { I.warn.push('تعذّر حفظ تفاصيل القراءة في سجل الاستيراد.'); }
+      }
+      if (R.supplier) { try { await MOD.chg.supSel({ dataset: { base: 'rc' }, value: R.supplier }); } catch (e) {} }
+    } else I.done = false;
+    I.busy = false;
+    if (M.rc === R) render();
+    toast(read ? 'قُرئت الفاتورة. راجع الأصناف والأسعار قبل الحفظ.' : (I.att ? 'أُرفق ملف الفاتورة.' : 'لم يُحفظ الملف.'));
+  } catch (e) {
+    if (failedJob) { try { await rest('import_jobs?id=eq.' + q(failedJob) + '&' + orgQ(), patchBody({ status: 'failed', error_message: String(e && e.message || e).slice(0, 300) })); } catch (x) {} }
+    I.busy = false; I.err = (e && e.message) || 'تعذّرت قراءة الفاتورة.'; I.setup = !!(e && INV_SETUP_CODES.includes(e.code));
+    if (M.rc === R) render();
+  }
+}
+
+/* after the receipt is posted, the import is closed with a pointer to the receipt */
+async function invCommit(recId, jobId, supId) {
+  if (!jobId) return;
+  try {
+    await rest('import_job_lines?import_job_id=eq.' + q(jobId) + '&' + orgQ(), patchBody({ status: 'accepted' }));
+    const now = new Date().toISOString();
+    await rest('import_jobs?id=eq.' + q(jobId) + '&' + orgQ(), patchBody({ status: 'committed', committed_at: now, committed_entity_type: 'goods_receipts', committed_entity_id: recId, supplier_id: supId || null, reviewed_by: S.session.user.id, reviewed_at: now }));
+  } catch (e) {}
+}
+async function invAtts(recs) {
+  const ids = recs.map(r => r.id).concat(recs.map(r => r.import_job_id).filter(Boolean));
+  if (!ids.length) return [];
+  try { return await rest('attachments?select=id,entity_type,entity_id,storage_path,file_name,mime_type,created_at&' + orgQ() + '&entity_type=in.(goods_receipts,import_jobs)&entity_id=in.(' + idList(ids) + ')&order=created_at.desc'); } catch (e) { return []; }
+}
+const invFileOf = (rec, atts) => (atts || []).find(a => a.entity_id === rec.id || (rec.import_job_id && a.entity_id === rec.import_job_id)) || null;
+
+/* ---------- the box on the receipt screen ---------- */
+function invBox(R) {
+  const I = R.inv || {};
+  let h = '<div class="panel"><b>فاتورة المورد (صورة أو PDF)</b>';
+  if (I.busy) return h + '<div class="muted" style="margin-top:8px">' + esc(I.step || 'جارٍ العمل…') + '</div></div>';
+  const lab = (id, txt, cls) => '<label class="btn ' + cls + '" style="display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:8px">' + txt + '<input type="file" accept="image/*,application/pdf" id="' + id + '" style="display:none"></label>';
+  if (!R.po) h += '<div class="muted" style="margin:6px 0 2px">صوّر الفاتورة أو اختر ملف PDF، فتُقرأ الأصناف والأسعار وتراجعها قبل الحفظ.</div>' + lab('invfile', I.done ? 'قراءة فاتورة أخرى' : 'تصوير الفاتورة أو رفع PDF', I.done ? 'sm out' : '');
+  h += lab('invatt', I.att ? 'تغيير الملف المرفق' : 'إرفاق الملف فقط، بدون قراءة', 'sm out');
+  if (I.att) h += '<div class="muted" style="margin-top:8px">📎 ملف الفاتورة محفوظ مع هذا الاستلام: <bdi>' + esc(I.att.name) + '</bdi></div>';
+  if (I.done) h += '<div class="muted" style="margin-top:8px">قُرئ ' + I.n + ' سطرًا. راجع كل صنف وكميته وسعره قبل الحفظ.</div>';
+  (I.warn || []).forEach(w => { h += '<div class="warn">' + esc(w) + '</div>'; });
+  if (I.err) {
+    h += '<div class="err">' + esc(I.err) + '</div>';
+    if (I.setup) h += '<button class="btn sm out" data-go="invsetup">كيف أفعّل قراءة الفاتورة؟</button> ';
+    if (I.file && I.read && I.file.size) h += '<button class="btn sm out" data-act="invRetry">إعادة المحاولة</button>';
+  }
+  return h + '</div>';
+}
+function unmBlock(R) {
+  if (!R.unm || !R.unm.length) return '';
+  return '<div class="sec"><span>أصناف في الفاتورة لم أجد لها صنفًا في مخزنك</span></div>' + R.unm.map(u => {
+    return '<div class="panel"><b>' + esc(u.desc) + '</b><div class="muted num">' + (u.qty != null ? fmtQty(u.qty) : '؟') + ' ' + esc(u.unitRaw || '') + (u.price != null ? ' × ' + money(u.price) : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="invMap" data-id="' + esc(u.id) + '">اختر الصنف</button><button class="btn sm out" data-act="invSkip" data-id="' + esc(u.id) + '">تجاهل السطر</button></div></div>';
+  }).join('');
+}
+Object.assign(MOD.acts, {
+  invRetry() { const I = M.rc && M.rc.inv; if (I && I.file) invProcess(I.file, true); },
+  invMap(el) { const u = (M.rc.unm || []).find(x => x.id === el.dataset.id); if (!u) return; pickSheet('اختر الصنف المقابل لـ «' + u.desc + '»', 'invMapTo', 'data-u="' + esc(u.id) + '"'); },
+  invMapTo(el) {
+    const R = M.rc; const u = (R.unm || []).find(x => x.id === el.dataset.u); const it = itemById(el.dataset.id); if (!u || !it) return;
+    R.lines.push(invLine(u, it)); R.unm = R.unm.filter(x => x.id !== u.id); closeSheet(); render();
+  },
+  invSkip(el) { M.rc.unm = (M.rc.unm || []).filter(x => x.id !== el.dataset.id); render(); },
+  lnOk(el) { const L = M.rc.lines[parseInt(el.dataset.i, 10)]; if (L) { L.check = false; L.unitNote = ''; } render(); },
+  async rcFile(el) {
+    const e = M.cache.rcs && M.cache.rcs.data; const rec = e && e.recs.find(x => x.id === el.dataset.id); const a = rec && invFileOf(rec, e.atts); if (!a) return;
+    try {
+      const d = await storage('POST', '/object/sign/documents/' + a.storage_path, { expiresIn: 600 });
+      const url = CFG.url + '/storage/v1' + d.signedURL; const isImg = /^image\//.test(a.mime_type || '');
+      sheet('<h3>ملف الفاتورة</h3>' + (isImg ? '<img class="photo" alt="" src="' + esc(url) + '" style="max-width:100%;margin-bottom:10px">' : '') +
+        '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">' + (isImg ? 'فتح الصورة كاملة' : 'فتح ملف PDF') + '</a>' +
+        '<div style="margin-top:10px"><button class="btn out" data-act="closeSheet">إغلاق</button></div>');
+    } catch (x) { toast(errText(x)); }
+  },
+  async invCopyFn() {
+    try { await navigator.clipboard.writeText(FN_SRC); toast('نُسخ كود الدالة. الصقه في محرر Supabase.'); }
+    catch (e) { sheet('<h3>كود الدالة</h3><div class="muted">حدّد الكود كله وانسخه.</div><textarea class="in" id="fnbox" style="min-height:220px;direction:ltr" readonly>' + esc(FN_SRC) + '</textarea><button class="btn out" data-act="closeSheet" style="margin-top:10px">إغلاق</button>'); const t = $('#fnbox'); if (t) { t.focus(); t.select(); } }
+  }
+});
+MOD.routes.invsetup = () => modPage('تفعيل قراءة الفاتورة', '<div class="panel"><b>تفعيل لمرة واحدة</b><div class="muted" style="margin:8px 0">' +
+  '١) أنشئ مفتاح <bdi>API</bdi> من <bdi>console.anthropic.com</bdi> ← <bdi>API keys</bdi>. هذا حساب منفصل عن تطبيق Claude وله رصيد خاص به، وتُخصم منه تكلفة قراءة كل فاتورة. يمكنك وضع سقف شهري للصرف من نفس الموقع.<br><br>' +
+  '٢) في <bdi>supabase.com</bdi> افتح مشروعك ← <bdi>Edge Functions</bdi> ← <bdi>Deploy a new function</bdi> ← <bdi>Via Editor</bdi>. سمِّ الدالة <bdi>read-invoice</bdi>، وامسح الكود الموجود، والصق كود الدالة (زر النسخ أدناه) ثم <bdi>Deploy</bdi>.<br><br>' +
+  '٣) من إعدادات الدالة أطفئ <bdi>Verify JWT</bdi> (الدالة تتحقق من المستخدم وصلاحيته بنفسها).<br><br>' +
+  '٤) من <bdi>Edge Functions</bdi> ← <bdi>Secrets</bdi> أضف سرًّا باسم <bdi>ANTHROPIC_API_KEY</bdi> وقيمته المفتاح من الخطوة الأولى.<br><br>' +
+  '٥) ارجع إلى شاشة الاستلام وجرّب تصوير فاتورة.</div>' +
+  '<button class="btn" data-act="invCopyFn">نسخ كود الدالة</button></div>' +
+  '<div class="muted">الصورة أو الـ <bdi>PDF</bdi> يُرسل إلى خدمة الذكاء الاصطناعي لقراءته فقط. لا شيء يُحفظ في المخزون إلا بعد مراجعتك وضغط «حفظ وترحيل».</div>', 'receive');
+
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || !t.files || !t.files[0]) return;
+  if (t.id === 'invfile' || t.id === 'invatt') { const f = t.files[0]; const read = t.id === 'invfile'; t.value = ''; invProcess(f, read); }
+});
 
 Object.assign(ACT, MOD.acts);
 
