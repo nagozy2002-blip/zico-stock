@@ -1017,6 +1017,8 @@ MOD.menu = [
   ['suppliers', 'الموردون', 'بيانات الموردين وأسعارهم', () => can('purchasing.view')],
   ['orders', 'طلبات الشراء', 'طلب من مورد ثم الاستلام عليه', () => can('purchasing.view')],
   ['receipts', 'فواتير الاستلام', 'استلام بضاعة من مورد مع الفاتورة', () => can('purchasing.view') || can('stock.receive')],
+  ['payables', 'حسابات الموردين', 'المستحق لكل مورد، الفواتير المتأخرة، تسجيل السداد', () => can('payables.view')],
+  ['labor', 'العمالة والأجور', 'العمال، كشف الرواتب الشهري، السلف والمسحوبات', () => can('labor.view')],
   ['reports', 'التقارير', 'قيمة المخزون، الصرف، الهالك، المشتريات', () => can('reports.view') || can('stock.view')],
   ['data', 'التصدير والاستيراد والنسخ الاحتياطي', 'ملفات CSV ونسخة كاملة من البيانات', () => can('stock.view')],
   ['users', 'المستخدمون', 'الموظفون وصلاحياتهم', () => can('users.manage')]
@@ -1708,6 +1710,30 @@ const UAPI = {
   add: (email, role, branch) => rpc('add_member_by_email', { p_org: S.ctx.orgId, p_email: email, p_role: role, p_branch: branch || null }),
   set: (mid, role, status) => rpc('set_member', { p_org: S.ctx.orgId, p_membership: mid, p_role: role || null, p_status: status || null })
 };
+/* permissions that are given person by person on top of the role (migration 0013): wages and supplier payments */
+const EXTRA_PERMS = [['labor.view', 'عرض العمال والأجور والسلف'], ['labor.manage', 'تعديل العمال والأجور والسلف'], ['payables.view', 'عرض حسابات الموردين'], ['payables.manage', 'تسجيل سداد الموردين']];
+const EXTRA_CODES = EXTRA_PERMS.map(x => x[0]);
+UAPI.extra = async () => {
+  const list = idList(EXTRA_CODES);
+  try {
+    const [perms, rp, ov] = await Promise.all([rest('permissions?select=code&code=in.(' + list + ')'), rest('role_permissions?select=role_id,permission_code&' + orgQ() + '&permission_code=in.(' + list + ')'),
+      rest('membership_permission_overrides?select=membership_id,permission_code,effect&' + orgQ() + '&permission_code=in.(' + list + ')')]);
+    return perms.length === EXTRA_CODES.length ? { rp, ov } : null;
+  } catch (e) { return null; }
+};
+UAPI.setOverride = (mid, code, effect) => rest('membership_permission_overrides?on_conflict=membership_id,permission_code', postBody({ membership_id: mid, organization_id: S.ctx.orgId, permission_code: code, effect }, 'resolution=merge-duplicates,return=minimal'));
+UAPI.clearOverride = (mid, code) => rest('membership_permission_overrides?membership_id=eq.' + q(mid) + '&permission_code=eq.' + q(code) + '&' + orgQ(), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+const roleHas = (roleId, code) => ((M.um.ex || {}).rp || []).some(x => x.role_id === roleId && x.permission_code === code);
+const ovOf = (mid, code) => ((M.um.ex || {}).ov || []).find(x => x.membership_id === mid && x.permission_code === code) || null;
+/* what the person can do with this role plus the grants and denials already stored for them */
+function extraState(mid, roleId) {
+  const out = {};
+  EXTRA_CODES.forEach(c => { const o = ovOf(mid, c); out[c] = (roleHas(roleId, c) || (o && o.effect === 'grant')) && !(o && o.effect === 'deny') ? true : false; });
+  return out;
+}
+function extraHtml() {
+  return EXTRA_PERMS.map(x => '<button class="pill' + (M.ue.perms[x[0]] ? ' on' : '') + '" data-act="usPerm" data-c="' + x[0] + '">' + (M.ue.perms[x[0]] ? '✓ ' : '') + esc(x[1]) + '</button>').join('');
+}
 const missingFn = e => e && (e.code === 'PGRST202' || /Could not find the function|schema cache/i.test(e.message || ''));
 const roleName = id => { const r = ((M.um || {}).roles || []).find(x => x.id === id); return r ? r.name_ar : ''; };
 function setupPanel() {
@@ -1716,7 +1742,7 @@ function setupPanel() {
     '<div class="row"><button class="btn sm" data-act="usCopy">نسخ الكود</button><button class="btn sm out" data-act="mRetry">إعادة المحاولة</button></div></div>';
 }
 MOD.routes.users = () => {
-  const e = loadOnce('users', async () => { const [members, roles] = await Promise.all([UAPI.members(), UAPI.roles()]); M.um = { members, roles }; return M.um; });
+  const e = loadOnce('users', async () => { const [members, roles] = await Promise.all([UAPI.members(), UAPI.roles()]); M.um = { members, roles, ex: null }; M.um.ex = await UAPI.extra(); return M.um; });
   if (!e) return modPage('المستخدمون', loadingHtml);
   if (e.err) return modPage('المستخدمون', missingFn(e.err) ? setupPanel() : errHtml(e.err));
   const { members } = e.data;
@@ -1754,16 +1780,33 @@ Object.assign(MOD.acts, {
     const m = ((M.um || {}).members || []).find(x => x.membership_id === el.dataset.id); if (!m) return;
     if (m.user_id === S.session.user.id) { toast('لا يمكنك تغيير صلاحياتك بنفسك.'); return; }
     const roles = M.um.roles; M.ue = { id: m.membership_id, role: (m.role_ids || [])[0] || '', status: m.status };
+    M.ue.perms = M.um.ex ? extraState(m.membership_id, M.ue.role) : {};
     sheet('<h3>' + esc(m.display_name || m.email || '') + '</h3><div class="muted" dir="ltr" style="text-align:start">' + esc(m.email || '') + '</div>' +
       '<label class="f">الدور</label><div class="chips" id="uerole">' + roles.map(r => '<button class="pill' + (r.id === M.ue.role ? ' on' : '') + '" data-act="usERole" data-id="' + esc(r.id) + '">' + esc(r.name_ar) + '</button>').join('') + '</div>' +
       '<label class="f">الحالة</label><div class="chips" id="uest"><button class="pill' + (m.status === 'active' ? ' on' : '') + '" data-act="usESt" data-s="active">نشط</button><button class="pill' + (m.status === 'suspended' ? ' on' : '') + '" data-act="usESt" data-s="suspended">موقوف</button></div>' +
+      (M.um.ex ? '<label class="f">صلاحيات خاصة (فوق الدور)</label><div class="chips" id="uperms">' + extraHtml() + '</div><div class="muted">الأجور والسلف وسداد الموردين لا تظهر إلا لمن تفعّلها له هنا، والمدير يملكها دائمًا.</div>' : '<div class="muted" style="margin-top:8px">الصلاحيات الخاصة بالأجور وسداد الموردين تظهر هنا بعد تشغيل ملف 0013 في Supabase.</div>') +
       '<div class="err" id="ueerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="usSave">حفظ</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
   },
-  usERole(el) { M.ue.role = el.dataset.id; document.querySelectorAll('#uerole .pill').forEach(b => b.classList.toggle('on', b === el)); },
+  usERole(el) {
+    M.ue.role = el.dataset.id; document.querySelectorAll('#uerole .pill').forEach(b => b.classList.toggle('on', b === el));
+    if (M.um.ex) { M.ue.perms = extraState(M.ue.id, M.ue.role); const c = $('#uperms'); if (c) c.innerHTML = extraHtml(); }
+  },
+  usPerm(el) { const c = el.dataset.c; M.ue.perms[c] = !M.ue.perms[c]; const c2 = $('#uperms'); if (c2) c2.innerHTML = extraHtml(); },
   usESt(el) { M.ue.status = el.dataset.s; document.querySelectorAll('#uest .pill').forEach(b => b.classList.toggle('on', b === el)); },
   async usSave(el) {
     const err = $('#ueerr'); el.disabled = true;
-    try { await UAPI.set(M.ue.id, M.ue.role, M.ue.status); closeSheet(); dropCache(); toast('حُفظت التغييرات.'); render(); }
+    try {
+      await UAPI.set(M.ue.id, M.ue.role, M.ue.status);
+      if (M.um.ex) {
+        for (const c of EXTRA_CODES) {   /* store only what differs from the role: a grant where the role lacks it, a denial where the role has it */
+          const want = M.ue.perms[c] ? true : false, base = roleHas(M.ue.role, c), cur = ovOf(M.ue.id, c);
+          const target = want === base ? null : (want ? 'grant' : 'deny');
+          if (target === (cur ? cur.effect : null)) continue;
+          if (target) await UAPI.setOverride(M.ue.id, c, target); else await UAPI.clearOverride(M.ue.id, c);
+        }
+      }
+      closeSheet(); dropCache(); toast('حُفظت التغييرات.'); render();
+    }
     catch (e) { el.disabled = false; err.textContent = errText(e); }
   }
 });
@@ -1776,7 +1819,8 @@ const BACKUP_TABLES = [
   ['branches', 'id'], ['warehouses', 'id'], ['units', 'id'], ['categories', 'id'], ['items', 'id'], ['item_unit_conversions', 'id'], ['stock_settings', 'id'],
   ['stock_balances', 'item_id'], ['stock_transactions', 'id'], ['stock_transaction_lines', 'id'], ['waste_records', 'id'],
   ['suppliers', 'id'], ['supplier_items', 'id'], ['purchase_orders', 'id'], ['purchase_order_lines', 'id'], ['goods_receipts', 'id'], ['goods_receipt_lines', 'id'],
-  ['inventory_counts', 'id'], ['inventory_count_lines', 'id']
+  ['inventory_counts', 'id'], ['inventory_count_lines', 'id'],
+  ['supplier_payments', 'id', 'payables.view'], ['workers', 'id', 'labor.view'], ['worker_advances', 'id', 'labor.view'], ['payroll_lines', 'id', 'labor.view']   /* third item: the permission needed to read it */
 ];
 const IMPORT_COLS = {
   name: ['الاسم', 'اسم الصنف', 'الصنف', 'name'], code: ['الرمز', 'الكود', 'code'], unit: ['الوحدة', 'وحدة القياس', 'unit'], cat: ['الفئة', 'التصنيف', 'category'],
@@ -1830,11 +1874,12 @@ Object.assign(MOD.acts, {
     let total = 0;
     try {
       const org = await rest('organizations?select=*&id=eq.' + q(S.ctx.orgId)); out.tables.organizations = org;
-      for (let i = 0; i < BACKUP_TABLES.length; i++) {
-        const [t, ord] = BACKUP_TABLES[i];
-        if (prog) prog.textContent = 'جارٍ تجميع ' + (i + 1) + ' من ' + BACKUP_TABLES.length + ': ' + t;
+      const list = BACKUP_TABLES.filter(x => !x[2] || can(x[2]));
+      for (let i = 0; i < list.length; i++) {
+        const [t, ord] = list[i];
+        if (prog) prog.textContent = 'جارٍ تجميع ' + (i + 1) + ' من ' + list.length + ': ' + t;
         try { out.tables[t] = await restAll(t + '?select=*&' + orgQ() + '&order=' + ord); total += out.tables[t].length; }
-        catch (e) { if (e.conn || e.code === 'expired') throw e; out.skipped[t] = errText(e); }
+        catch (e) { if (e.conn || e.code === 'expired') throw e; if (x_missing(e, t)) continue; out.skipped[t] = errText(e); }
       }
       const n = 'zico-backup-' + stamp() + '.json'; const size = download(n, JSON.stringify(out, null, 1), 'application/json');
       LS.set('zs.lastBackup', new Date().toISOString());
@@ -1844,6 +1889,9 @@ Object.assign(MOD.acts, {
     el.disabled = false;
   }
 });
+
+/* a table of a migration the owner has not run yet is left out of the backup without a warning */
+const x_missing = (e, t) => /^(supplier_payments|workers|worker_advances|payroll_lines)$/.test(t) && missingTable(e);
 
 /* ---------- import of items ---------- */
 function importHtml() {
@@ -2193,6 +2241,370 @@ document.addEventListener('change', e => {
   const t = e.target; if (!t || !t.files || !t.files[0]) return;
   if (t.id === 'invfile' || t.id === 'invatt') { const f = t.files[0]; const read = t.id === 'invfile'; t.value = ''; invProcess(f, read); }
 });
+
+/* ====== supplier accounts: what each supplier is owed and what was paid (migration 0013) ======
+   Owed = the posted goods receipts (the invoice amounts); balance = owed - payments. A payment may name the invoice it
+   settles or stay "on account". Payments never touch the stock ledger or any cost. Needs payables.view / payables.manage. */
+const SQL_0013 = "-- ZICO STOCK · migration 0013 · labor (workers, advances, monthly payroll) and supplier accounts (payments)\n--\n-- Two additions, both ported from the cashier's finance sheet and kept separate from the stock ledger:\n--   * LABOR: workers with a daily wage, advances / withdrawals / repayments, and one payroll line per worker per month.\n--     Visible only with the separate permissions labor.view / labor.manage, which only administrators hold by default.\n--     The people paid here are NOT app users: a worker needs no account.\n--   * SUPPLIER ACCOUNTS: payments made to suppliers. What a supplier is owed is the sum of its POSTED goods receipts\n--     (what the invoice says); the balance is that minus the payments. Nothing here touches stock, cost or the ledger.\n-- Nothing is invented: no worker, wage, payment or balance is created by this file.\n\n-- ------------------------------------------------------------ permissions\ninsert into permissions (code, module, description_ar, description_en) values\n  ('labor.view',       'labor',    'عرض العمال والأجور والسلف',           'View workers, payroll and advances'),\n  ('labor.manage',     'labor',    'إدارة العمال والأجور والسلف',         'Manage workers, payroll and advances'),\n  ('payables.view',    'payables', 'عرض حسابات الموردين والمدفوعات',      'View supplier accounts and payments'),\n  ('payables.manage',  'payables', 'تسجيل سداد الموردين',                 'Record supplier payments')\non conflict (code) do nothing;\n\n-- Existing organizations: administrators get everything new; purchasing officers get the supplier accounts.\ninsert into role_permissions (role_id, organization_id, permission_code)\nselect r.id, r.organization_id, p.code\nfrom roles r\njoin permissions p on p.code in ('labor.view', 'labor.manage', 'payables.view', 'payables.manage')\nwhere r.code = 'administrator'\non conflict do nothing;\n\ninsert into role_permissions (role_id, organization_id, permission_code)\nselect r.id, r.organization_id, p.code\nfrom roles r\njoin permissions p on p.code in ('payables.view', 'payables.manage')\nwhere r.code = 'purchasing_officer'\non conflict do nothing;\n\n-- New organizations: same defaults as 0002 plus the supplier accounts for the purchasing officer.\ncreate or replace function seed_default_roles(p_org uuid) returns void\nlanguage plpgsql security definer set search_path = public, pg_temp as $$\ndeclare\n  v_role uuid;\n  r record;\nbegin\n  for r in\n    select * from (values\n      ('administrator',       'مدير النظام',    'Administrator',       null::text[]),\n      ('warehouse_operator',  'أمين المخزن',    'Warehouse Operator',\n         array['stock.view','stock.receive','stock.issue','stock.transfer','stock.waste','counts.operate',\n               'consumption.view','imports.run','attachments.view','attachments.upload','reports.view','purchasing.view']),\n      ('purchasing_officer',  'مسؤول المشتريات', 'Purchasing Officer',\n         array['stock.view','catalog.manage','purchasing.view','purchasing.manage','imports.run','imports.commit',\n               'consumption.view','attachments.view','attachments.upload','reports.view','reports.export',\n               'payables.view','payables.manage']),\n      ('observer',            'مراقب',          'Observer',\n         array['stock.view','purchasing.view','consumption.view','reports.view','attachments.view'])\n    ) as v(code, name_ar, name_en, perms)\n  loop\n    insert into roles (organization_id, code, name_ar, name_en, is_system)\n    values (p_org, r.code, r.name_ar, r.name_en, true)\n    on conflict (organization_id, code) do update set name_ar = excluded.name_ar\n    returning id into v_role;\n\n    insert into role_permissions (role_id, organization_id, permission_code)\n    select v_role, p_org, p.code\n    from permissions p\n    where r.perms is null or p.code = any (r.perms)\n    on conflict do nothing;\n  end loop;\nend $$;\n\n-- ------------------------------------------------------------------ labor\ncreate table workers (\n  id               uuid primary key default gen_random_uuid(),\n  organization_id  uuid not null references organizations (id),\n  code             text,\n  name_ar          text not null check (btrim(name_ar) <> ''),\n  job_title        text,\n  department       text,\n  daily_wage       numeric(12, 3) not null default 0 check (daily_wage >= 0),\n  start_date       date,\n  is_active        boolean not null default true,\n  notes            text,\n  created_by       uuid references profiles (id),\n  created_at       timestamptz not null default now(),\n  updated_at       timestamptz not null default now(),\n  unique (organization_id, code),\n  unique (id, organization_id)\n);\ncreate index ix_workers_org on workers (organization_id, is_active, name_ar);\n\n-- kind: advance (money given on account), withdrawal (money taken), repayment (money brought back).\n-- The first two add to what the worker owes, a repayment reduces it. deduct_period (YYYY-MM) is the month\n-- whose payroll takes the amount; empty means the month of entry_date.\ncreate table worker_advances (\n  id               uuid primary key default gen_random_uuid(),\n  organization_id  uuid not null references organizations (id),\n  worker_id        uuid not null,\n  entry_date       date not null default current_date,\n  kind             text not null check (kind in ('advance', 'withdrawal', 'repayment')),\n  amount           numeric(12, 3) not null check (amount > 0),\n  method           text not null default 'cash' check (method in ('cash', 'card', 'transfer')),\n  deduct_period    text check (deduct_period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),\n  notes            text,\n  created_by       uuid references profiles (id),\n  created_at       timestamptz not null default now(),\n  unique (id, organization_id),\n  foreign key (worker_id, organization_id) references workers (id, organization_id)\n);\ncreate index ix_advances_worker on worker_advances (organization_id, worker_id, entry_date desc);\n\n-- One line per worker per month. The daily wage is copied here so a later raise never rewrites an old month.\n--   entitlement = days_worked * daily_wage + allowances + overtime\n--   net pay     = entitlement - deductions - advances taken in this month (see worker_advances.deduct_period)\n-- living_daily is the staff-meal cost per day: a cost allocation for reports, never deducted from the net pay.\ncreate table payroll_lines (\n  id               uuid primary key default gen_random_uuid(),\n  organization_id  uuid not null references organizations (id),\n  period           text not null check (period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),\n  worker_id        uuid not null,\n  days_worked      numeric(6, 2) not null default 0 check (days_worked >= 0 and days_worked <= 31),\n  daily_wage       numeric(12, 3) not null check (daily_wage >= 0),\n  allowances       numeric(12, 3) not null default 0 check (allowances >= 0),\n  overtime         numeric(12, 3) not null default 0 check (overtime >= 0),\n  deductions       numeric(12, 3) not null default 0 check (deductions >= 0),\n  living_daily     numeric(12, 3) not null default 0 check (living_daily >= 0),\n  paid_amount      numeric(12, 3) not null default 0 check (paid_amount >= 0),\n  paid_on          date,\n  pay_method       text check (pay_method in ('cash', 'card', 'transfer')),\n  notes            text,\n  created_by       uuid references profiles (id),\n  created_at       timestamptz not null default now(),\n  updated_at       timestamptz not null default now(),\n  unique (organization_id, period, worker_id),\n  unique (id, organization_id),\n  foreign key (worker_id, organization_id) references workers (id, organization_id),\n  check (paid_amount = 0 or (paid_on is not null and pay_method is not null))\n);\ncreate index ix_payroll_period on payroll_lines (organization_id, period);\n\n-- ------------------------------------------------------ supplier accounts\ncreate table supplier_payments (\n  id               uuid primary key default gen_random_uuid(),\n  organization_id  uuid not null references organizations (id),\n  supplier_id      uuid not null,\n  receipt_id       uuid,                                  -- the invoice this payment settles; empty = on account\n  payment_no       text,\n  paid_on          date not null default current_date,\n  amount           numeric(14, 3) not null check (amount > 0),\n  method           text not null default 'cash' check (method in ('cash', 'card', 'transfer')),\n  reference        text,                                  -- transfer or voucher number\n  notes            text,\n  created_by       uuid references profiles (id),\n  created_at       timestamptz not null default now(),\n  unique (organization_id, payment_no),\n  unique (id, organization_id),\n  foreign key (supplier_id, organization_id) references suppliers (id, organization_id),\n  foreign key (receipt_id, organization_id)  references goods_receipts (id, organization_id)\n);\ncreate index ix_supplier_payments on supplier_payments (organization_id, supplier_id, paid_on desc);\n\n-- A payment that names an invoice must name an invoice of the same supplier.\ncreate function fn_check_supplier_payment() returns trigger\nlanguage plpgsql as $$\nbegin\n  if new.receipt_id is not null\n     and not exists (select 1 from goods_receipts g\n                     where g.id = new.receipt_id and g.organization_id = new.organization_id\n                       and g.supplier_id = new.supplier_id and g.status = 'posted') then\n    raise exception 'the invoice does not belong to this supplier or is not posted' using errcode = 'ZS003';\n  end if;\n  return new;\nend $$;\ncreate trigger trg_a_check before insert or update on supplier_payments\n  for each row execute function fn_check_supplier_payment();\n\n-- What each supplier is owed: posted invoices minus payments. It runs with the owner's rights and checks\n-- payables.view itself, because a user who may see invoices (stock.view) must not see a balance that\n-- leaves out payments they may not read.\ncreate view v_supplier_balances as\nselect s.organization_id,\n       s.id                                         as supplier_id,\n       s.name_ar,\n       coalesce(i.invoiced, 0)                      as invoiced,\n       coalesce(p.paid, 0)                          as paid,\n       coalesce(i.invoiced, 0) - coalesce(p.paid, 0) as balance,\n       i.last_invoice_date,\n       p.last_payment_date\nfrom suppliers s\nleft join (select g.organization_id, g.supplier_id,\n                  sum(l.line_total)                              as invoiced,\n                  max(coalesce(g.invoice_date, g.received_at::date)) as last_invoice_date\n           from goods_receipts g\n           join goods_receipt_lines l on l.receipt_id = g.id and l.organization_id = g.organization_id\n           where g.status = 'posted'\n           group by g.organization_id, g.supplier_id) i\n       on i.organization_id = s.organization_id and i.supplier_id = s.id\nleft join (select organization_id, supplier_id, sum(amount) as paid, max(paid_on) as last_payment_date\n           from supplier_payments\n           group by organization_id, supplier_id) p\n       on p.organization_id = s.organization_id and p.supplier_id = s.id\nwhere has_any_permission(s.organization_id, array['payables.view', 'payables.manage']);\n\n-- ---------------------------------------------------------- triggers, audit\ncreate trigger trg_b_updated_at before update on workers        for each row execute function fn_set_updated_at();\ncreate trigger trg_b_updated_at before update on payroll_lines  for each row execute function fn_set_updated_at();\ncreate trigger trg_audit after insert or update or delete on workers          for each row execute function fn_audit_row();\ncreate trigger trg_audit after insert or update or delete on worker_advances  for each row execute function fn_audit_row();\ncreate trigger trg_audit after insert or update or delete on payroll_lines    for each row execute function fn_audit_row();\ncreate trigger trg_audit after insert or update or delete on supplier_payments for each row execute function fn_audit_row();\n\n-- ------------------------------------------------------------ security\nalter table workers           enable row level security;\nalter table worker_advances   enable row level security;\nalter table payroll_lines     enable row level security;\nalter table supplier_payments enable row level security;\n\ndo $$\ndeclare\n  t record;\nbegin\n  for t in select * from (values\n      ('workers',           array['labor.view', 'labor.manage'],       'labor.manage'),\n      ('worker_advances',   array['labor.view', 'labor.manage'],       'labor.manage'),\n      ('payroll_lines',     array['labor.view', 'labor.manage'],       'labor.manage'),\n      ('supplier_payments', array['payables.view', 'payables.manage'], 'payables.manage')\n    ) as v(tbl, readers, writer)\n  loop\n    execute format('create policy %I on %I for select to authenticated using (has_any_permission(organization_id, %L::text[]))',\n                   t.tbl || '_select', t.tbl, t.readers);\n    execute format('create policy %I on %I for insert to authenticated with check (has_permission(organization_id, %L))',\n                   t.tbl || '_insert', t.tbl, t.writer);\n    execute format('create policy %I on %I for update to authenticated using (has_permission(organization_id, %L)) with check (has_permission(organization_id, %L))',\n                   t.tbl || '_update', t.tbl, t.writer, t.writer);\n    execute format('create policy %I on %I for delete to authenticated using (has_permission(organization_id, %L))',\n                   t.tbl || '_delete', t.tbl, t.writer);\n  end loop;\nend $$;\n\nrevoke all on workers, worker_advances, payroll_lines, supplier_payments, v_supplier_balances from anon;\ngrant select, insert, update, delete on workers, worker_advances, payroll_lines, supplier_payments to authenticated;\ngrant select on v_supplier_balances to authenticated;\n";
+const PAY_METHOD = { cash: 'نقدًا', card: 'بطاقة', transfer: 'حوالة' };
+const missingTable = e => e && (e.code === '42P01' || e.code === 'PGRST205' || /schema cache|does not exist|Could not find the table/i.test(e.message || ''));
+function setup13Panel(what) {
+  return '<div class="panel"><b>' + esc(what) + ' يحتاج تفعيلًا لمرة واحدة</b><div class="muted" style="margin:8px 0">' +
+    '١) اضغط «نسخ الكود» أدناه.<br>٢) افتح مشروعك في <bdi>supabase.com</bdi> ثم <bdi>SQL Editor</bdi> ثم <bdi>New query</bdi>.<br>٣) الصق الكود واضغط <bdi>Run</bdi>.<br>٤) ارجع هنا واضغط إعادة المحاولة.</div>' +
+    '<div class="row"><button class="btn sm" data-act="sql13Copy">نسخ الكود</button><button class="btn sm out" data-act="mRetry">إعادة المحاولة</button></div></div>';
+}
+const bn = v => '<bdi class="num">' + esc(v) + '</bdi>';   /* a number or date inside Arabic text keeps its own direction */
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + two(x.getMonth() + 1) + '-' + two(x.getDate()); };
+/* due date = invoice date + the supplier's payment terms (no terms: due on the invoice date) */
+const invDue = (rec, terms) => addDays(rec.invoice_date || String(rec.received_at || '').slice(0, 10), terms > 0 ? terms : 0);
+/* paid / overdue / due, by the amount left and the due date */
+const invState = (left, due) => (left <= 0.0005 ? 'paid' : (due < today() ? 'late' : 'due'));
+const INV_ST = { paid: 'مسددة', late: 'متأخرة', due: 'مستحقة' };
+
+const PYAPI = {
+  balances: () => rest('v_supplier_balances?select=supplier_id,name_ar,invoiced,paid,balance,last_invoice_date,last_payment_date&' + orgQ() + '&order=name_ar'),
+  async account(sid) {
+    const [recs, pays] = await Promise.all([
+      rest('goods_receipts?select=id,receipt_no,invoice_no,invoice_date,received_at&' + orgQ() + '&supplier_id=eq.' + q(sid) + '&status=eq.posted&order=received_at.desc&limit=100'),
+      rest('supplier_payments?select=id,payment_no,receipt_id,paid_on,amount,method,reference,notes&' + orgQ() + '&supplier_id=eq.' + q(sid) + '&order=paid_on.desc&limit=200')
+    ]);
+    let lines = [];
+    if (recs.length) lines = await rest('goods_receipt_lines?select=receipt_id,line_total&' + orgQ() + '&receipt_id=in.(' + idList(recs.map(r => r.id)) + ')');
+    return { recs, lines, pays };
+  },
+  async pay(o) {
+    o.organization_id = S.ctx.orgId;
+    o.payment_no = await rpc('next_doc_no', { p_org: S.ctx.orgId, p_prefix: 'PAY' });
+    return rest('supplier_payments', postBody(o, 'return=minimal'));
+  },
+  del: id => rest('supplier_payments?id=eq.' + q(id) + '&' + orgQ(), { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+};
+
+MOD.routes.payables = () => {
+  const e = loadOnce('payables', async () => { await ensureSuppliers(); return PYAPI.balances(); });
+  if (!e) return modPage('حسابات الموردين', loadingHtml);
+  if (e.err) return modPage('حسابات الموردين', missingTable(e.err) ? setup13Panel('حسابات الموردين') : errHtml(e.err));
+  const rows = e.data.filter(r => Math.abs(num(r.invoiced)) > 0.0005 || Math.abs(num(r.paid)) > 0.0005).sort((a, b) => num(b.balance) - num(a.balance));
+  const owed = sumBy(rows, r => Math.max(0, num(r.balance)));
+  let h = '<div class="panel"><div class="muted">إجمالي المستحق للموردين</div><div style="font-size:26px;font-weight:700" class="num">' + money(owed) + '</div>' +
+    '<div class="muted">من فواتير الاستلام المُرحَّلة بعد خصم ما دُفع</div></div>';
+  h += rows.length ? rows.map(r => {
+    const b = num(r.balance);
+    return '<button class="card" data-go="payable/' + esc(r.supplier_id) + '"><div class="row between"><b>' + esc(r.name_ar) + '</b><b class="num" style="' + (b > 0.0005 ? '' : 'color:#2E7D32') + '">' +
+      (b < -0.0005 ? 'لك ' + money(-b) : money(b)) + '</b></div><div class="muted">فواتير ' + bn(money(num(r.invoiced))) + ' · مدفوع ' + bn(money(num(r.paid))) + (r.last_payment_date ? ' · آخر دفعة ' + bn(fmtD(r.last_payment_date)) : '') + '</div></button>';
+  }).join('') : '<div class="center">لا توجد فواتير مُرحَّلة ولا دفعات بعد. تظهر هنا حسابات الموردين بعد ترحيل أول فاتورة استلام.</div>';
+  return modPage('حسابات الموردين', h);
+};
+MOD.quiet.add('payables'); MOD.quiet.add('payable');
+
+function accountModel(d, sup) {
+  const terms = sup ? num(sup.payment_terms_days) || 0 : 0;
+  const total = {}; d.lines.forEach(l => { total[l.receipt_id] = (total[l.receipt_id] || 0) + (num(l.line_total) || 0); });
+  const paidTo = {}; let onAccount = 0;
+  d.pays.forEach(p => { if (p.receipt_id) paidTo[p.receipt_id] = (paidTo[p.receipt_id] || 0) + num(p.amount); else onAccount += num(p.amount); });
+  const invs = d.recs.map(r => {
+    const t = Math.round((total[r.id] || 0) * 1000) / 1000, paid = Math.round((paidTo[r.id] || 0) * 1000) / 1000, left = Math.round((t - paid) * 1000) / 1000, due = invDue(r, terms);
+    return { id: r.id, no: r.invoice_no || r.receipt_no || '—', date: r.invoice_date || String(r.received_at || '').slice(0, 10), due, total: t, paid, left, st: invState(left, due) };
+  });
+  return { invs, onAccount, terms };
+}
+
+MOD.routes.payable = r => {
+  const e = loadOnce('payable:' + r.a, async () => { await ensureSuppliers(); const [d, bal] = await Promise.all([PYAPI.account(r.a), PYAPI.balances()]); return { d, bal: bal.find(x => x.supplier_id === r.a) || null }; });
+  if (!e) return modPage('حساب مورد', loadingHtml, 'payables');
+  if (e.err) return modPage('حساب مورد', missingTable(e.err) ? setup13Panel('حسابات الموردين') : errHtml(e.err), 'payables');
+  const sup = (M.sups || []).find(x => x.id === r.a);
+  if (!sup) return modPage('حساب مورد', '<div class="center">لم يُعثر على المورد.</div>', 'payables');
+  const { d, bal } = e.data; const m = accountModel(d, sup); M.pyv = { sid: sup.id, invs: m.invs };
+  const b = bal ? num(bal.balance) : 0;
+  let h = '<div class="panel"><div class="row between"><span class="muted">إجمالي الفواتير</span><b class="num">' + money(bal ? num(bal.invoiced) : 0) + '</b></div>' +
+    '<div class="row between"><span class="muted">المدفوع</span><b class="num">' + money(bal ? num(bal.paid) : 0) + '</b></div>' +
+    '<div class="row between" style="margin-top:6px"><b>' + (b < -0.0005 ? 'رصيد لك عند المورد' : 'المتبقي للمورد') + '</b><b class="num" style="font-size:22px">' + money(Math.abs(b)) + '</b></div>' +
+    '<div class="muted">مهلة الدفع: ' + (m.terms ? bn(m.terms) + ' يومًا' : 'عند الاستلام') + (m.onAccount > 0.0005 ? ' · دفعات على الحساب: ' + bn(money(m.onAccount)) : '') + '</div></div>';
+  if (can('payables.manage')) h += '<button class="btn" data-act="pyNew" data-sid="' + esc(sup.id) + '">+ تسجيل دفعة</button>';
+  h += '<div class="sec"><span>الفواتير</span></div>';
+  h += m.invs.length ? m.invs.map(x => '<' + (can('payables.manage') && x.left > 0.0005 ? 'button class="card" data-act="pyNew" data-sid="' + esc(sup.id) + '" data-rid="' + esc(x.id) + '"' : 'div class="panel"') + '>' +
+    '<div class="row between"><b class="num">' + esc(x.no) + '</b><span class="tag"' + (x.st === 'late' ? ' style="color:var(--err);border-color:var(--err)"' : (x.st === 'paid' ? ' style="color:#2E7D32;border-color:#2E7D32"' : '')) + '>' + INV_ST[x.st] + '</span></div>' +
+    '<div class="muted">' + bn(x.date) + ' · الاستحقاق ' + bn(x.due) + '</div>' +
+    '<div class="row between"><span>' + bn(money(x.total)) + (x.paid > 0 ? ' · دُفع ' + bn(money(x.paid)) : '') + '</span>' + (x.left > 0.0005 ? '<b>المتبقي ' + bn(money(x.left)) + '</b>' : '') + '</div></' + (can('payables.manage') && x.left > 0.0005 ? 'button' : 'div') + '>').join('')
+    : '<div class="center">لا توجد فواتير مُرحَّلة من هذا المورد.</div>';
+  if (d.recs.length >= 100) h += '<div class="muted">تُعرض آخر 100 فاتورة. الرصيد أعلاه يشمل كل الفواتير.</div>';
+  h += '<div class="sec"><span>الدفعات</span></div>';
+  h += d.pays.length ? d.pays.map(p => {
+    const inv = p.receipt_id ? m.invs.find(x => x.id === p.receipt_id) : null;
+    return '<div class="panel"><div class="row between"><b class="num">' + money(num(p.amount)) + '</b><span class="muted num">' + esc(fmtD(p.paid_on)) + '</span></div>' +
+      '<div class="muted">' + esc(PAY_METHOD[p.method] || p.method) + (p.reference ? ' · ' + esc(p.reference) : '') + (p.receipt_id ? ' · فاتورة ' + esc(inv ? inv.no : '') : ' · على الحساب') + (p.payment_no ? ' · ' + esc(p.payment_no) : '') + '</div>' +
+      (p.notes ? '<div class="small">' + esc(p.notes) + '</div>' : '') +
+      (can('payables.manage') ? '<div style="margin-top:6px"><button class="btn sm out" data-act="pyDel" data-id="' + esc(p.id) + '">حذف الدفعة</button></div>' : '') + '</div>';
+  }).join('') : '<div class="center">لا توجد دفعات مسجلة.</div>';
+  return modPage(sup.name_ar, h, 'payables');
+};
+
+MOD.chg.pyInv = () => {
+  const x = ((M.pyv || {}).invs || []).find(i => i.id === M.py.rid);
+  if (x) { M.py.amount = String(x.left); const a = $('#pyamt'); if (a) a.value = M.py.amount; }
+};
+Object.assign(MOD.acts, {
+  async sql13Copy() {
+    try { await navigator.clipboard.writeText(SQL_0013); toast('نُسخ الكود. الصقه في SQL Editor.'); }
+    catch (e) { sheet('<h3>كود التفعيل</h3><div class="muted">حدّد الكود كله وانسخه.</div><textarea class="in" id="sqlbox" style="min-height:220px;direction:ltr" readonly>' + esc(SQL_0013) + '</textarea><button class="btn out" data-act="closeSheet" style="margin-top:10px">إغلاق</button>'); const t = $('#sqlbox'); if (t) { t.focus(); t.select(); } }
+  },
+  pyNew(el) {
+    const rid = el.dataset.rid || ''; const x = ((M.pyv || {}).invs || []).find(i => i.id === rid);
+    M.py = { sid: el.dataset.sid, rid, amount: x ? String(x.left) : '', method: 'cash', date: today(), ref: '', notes: '' };
+    const open = ((M.pyv || {}).invs || []).filter(i => i.left > 0.0005);
+    sheet('<h3>تسجيل دفعة</h3><label class="f">الفاتورة</label><select class="in" data-b="py.rid" data-ch="pyInv"><option value="">دفعة على الحساب (غير مربوطة بفاتورة)</option>' +
+      open.map(i => '<option value="' + esc(i.id) + '"' + (i.id === rid ? ' selected' : '') + '>' + esc(i.no) + ' · المتبقي ' + esc(money(i.left)) + '</option>').join('') + '</select>' +
+      '<label class="f">المبلغ</label><input class="in" id="pyamt" inputmode="decimal" dir="ltr" data-b="py.amount" value="' + esc(M.py.amount) + '">' +
+      '<label class="f">طريقة الدفع</label><div class="chips" id="pymeth">' + Object.keys(PAY_METHOD).map(k => '<button class="pill' + (k === 'cash' ? ' on' : '') + '" data-act="pyMeth" data-m="' + k + '">' + PAY_METHOD[k] + '</button>').join('') + '</div>' +
+      '<label class="f">تاريخ الدفع</label><input class="in" type="date" dir="ltr" data-b="py.date" value="' + esc(M.py.date) + '">' +
+      '<label class="f">رقم الحوالة أو السند (اختياري)</label><input class="in" dir="ltr" data-b="py.ref">' +
+      '<label class="f">ملاحظات (اختياري)</label><input class="in" data-b="py.notes">' +
+      '<div class="err" id="pyerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="pySave">حفظ الدفعة</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
+  },
+  pyMeth(el) { M.py.method = el.dataset.m; document.querySelectorAll('#pymeth .pill').forEach(b => b.classList.toggle('on', b === el)); },
+  async pySave(el) {
+    const err = $('#pyerr'); const P = M.py; const amt = parseFloat(normNum(P.amount));
+    if (!(amt > 0)) { err.textContent = 'اكتب مبلغًا أكبر من صفر.'; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(P.date || '')) { err.textContent = 'اختر تاريخ الدفع.'; return; }
+    const x = P.rid ? ((M.pyv || {}).invs || []).find(i => i.id === P.rid) : null;
+    el.disabled = true; err.textContent = '';
+    try {
+      await PYAPI.pay({ supplier_id: P.sid, receipt_id: P.rid || null, paid_on: P.date, amount: Math.round(amt * 1000) / 1000, method: P.method, reference: (P.ref || '').trim() || null, notes: (P.notes || '').trim() || null, created_by: S.session.user.id });
+      closeSheet(); dropCache(); toast(x && amt > x.left + 0.0005 ? 'حُفظت الدفعة (أكبر من المتبقي على الفاتورة).' : 'حُفظت الدفعة.'); render();
+    } catch (e) { el.disabled = false; err.textContent = errText(e); }
+  },
+  pyDel(el) {
+    sheet('<h3>حذف الدفعة؟</h3><div class="muted">تعود قيمتها إلى رصيد المورد. يبقى الحذف مسجلًا في سجل التدقيق.</div><div class="row" style="margin-top:12px"><button class="btn danger" data-act="pyDelGo" data-id="' + esc(el.dataset.id) + '">حذف</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
+  },
+  async pyDelGo(el) {
+    el.disabled = true;
+    try { await PYAPI.del(el.dataset.id); closeSheet(); dropCache(); toast('حُذفت الدفعة.'); render(); } catch (e) { el.disabled = false; toast(errText(e)); }
+  }
+});
+
+/* ====== labor: workers, monthly payroll, advances (migration 0013) ======
+   Ported from the cashier's finance sheet and kept apart from stock. Seen only with labor.view; changed only with labor.manage.
+   The people here are NOT app users: a worker needs no account.
+   entitlement = days x daily wage + allowances + overtime
+   net pay     = entitlement - deductions - advances taken in the month   (advance / withdrawal add, repayment subtracts)
+   An advance is taken from the month in its "deduct" field, or from the month of its date when that is empty.
+   The staff-meal cost (days x living per day) is a cost for reports; it is not deducted from the pay. */
+const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const LB_KIND = { advance: 'سلفة', withdrawal: 'سحب', repayment: 'سداد' };
+const LB_SIGN = { advance: 1, withdrawal: 1, repayment: -1 };
+const r3 = v => Math.round(v * 1000) / 1000;
+const monthLabel = p => { const [y, m] = p.split('-').map(Number); return MONTHS_AR[m - 1] + ' ' + y; };
+const shiftMonth = (p, d) => { const [y, m] = p.split('-').map(Number); const x = new Date(y, m - 1 + d, 1); return x.getFullYear() + '-' + two(x.getMonth() + 1); };
+const advNet = (advs, wid) => r3(advs.filter(a => a.worker_id === wid).reduce((s, a) => s + LB_SIGN[a.kind] * (num(a.amount) || 0), 0));
+function payCalc(L, adv) {
+  const days = num(L.days_worked) || 0, wage = num(L.daily_wage) || 0;
+  const gross = r3(days * wage), ent = r3(gross + (num(L.allowances) || 0) + (num(L.overtime) || 0));
+  const net = r3(ent - (num(L.deductions) || 0) - adv);
+  return { gross, ent, adv, net, living: r3(days * (num(L.living_daily) || 0)), left: r3(net - (num(L.paid_amount) || 0)) };
+}
+const WK_COLS = 'id,code,name_ar,job_title,department,daily_wage,start_date,is_active,notes';
+const ADV_COLS = 'id,worker_id,entry_date,kind,amount,method,deduct_period,notes';
+const LAPI = {
+  async load(period) {
+    const start = period + '-01', end = shiftMonth(period, 1) + '-01';
+    const [workers, lines, a1, a2] = await Promise.all([
+      rest('workers?select=' + WK_COLS + '&' + orgQ() + '&order=name_ar'),
+      rest('payroll_lines?select=*&' + orgQ() + '&period=eq.' + q(period)),
+      rest('worker_advances?select=' + ADV_COLS + '&' + orgQ() + '&deduct_period=eq.' + q(period) + '&order=entry_date.desc'),
+      rest('worker_advances?select=' + ADV_COLS + '&' + orgQ() + '&deduct_period=is.null&entry_date=gte.' + start + '&entry_date=lt.' + end + '&order=entry_date.desc')
+    ]);
+    const advs = a1.concat(a2).sort((a, b) => (a.entry_date < b.entry_date ? 1 : (a.entry_date > b.entry_date ? -1 : 0)));
+    return { workers, lines, advs };
+  },
+  saveWorker(id, f) {
+    const b = { name_ar: f.name.trim(), job_title: f.job.trim() || null, department: f.dept.trim() || null, daily_wage: parseFloat(normNum(f.wage) || '0'), start_date: f.start || null, notes: f.notes.trim() || null };
+    if (id) return rest('workers?id=eq.' + q(id) + '&' + orgQ(), patchBody(b));
+    b.organization_id = S.ctx.orgId; b.created_by = S.session.user.id;
+    return rest('workers', postBody(b, 'return=minimal'));
+  },
+  setActive: (id, on) => rest('workers?id=eq.' + q(id) + '&' + orgQ(), patchBody({ is_active: on })),
+  savePay(existing, b) {
+    if (existing) return rest('payroll_lines?id=eq.' + q(existing.id) + '&' + orgQ(), patchBody(b));
+    b.organization_id = S.ctx.orgId; b.created_by = S.session.user.id;
+    return rest('payroll_lines', postBody(b, 'return=minimal'));
+  },
+  addAdv(b) { b.organization_id = S.ctx.orgId; b.created_by = S.session.user.id; return rest('worker_advances', postBody(b, 'return=minimal')); },
+  delAdv: id => rest('worker_advances?id=eq.' + q(id) + '&' + orgQ(), { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+};
+const lbS = () => { if (!M.lb) M.lb = { period: today().slice(0, 7), tab: 'pay' }; return M.lb; };
+const lbManage = () => can('labor.manage');
+
+MOD.routes.labor = () => {
+  const L = lbS();
+  const e = loadOnce('labor:' + L.period, () => LAPI.load(L.period));
+  const head = '<div class="row between" style="margin-bottom:10px"><button class="btn sm out" data-act="lbMonth" data-d="-1">السابق</button><b>' + esc(monthLabel(L.period)) + '</b><button class="btn sm out" data-act="lbMonth" data-d="1">التالي</button></div>';
+  const tabs = '<div class="chips">' + [['pay', 'كشف الرواتب'], ['adv', 'السلف'], ['workers', 'العمال']].map(t => '<button class="pill' + (L.tab === t[0] ? ' on' : '') + '" data-act="lbTab" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+  if (!e) return modPage('العمالة والأجور', head + tabs + loadingHtml);
+  if (e.err) return modPage('العمالة والأجور', head + (missingTable(e.err) ? setup13Panel('قسم العمالة') : errHtml(e.err)));
+  const D = e.data; M.lbd = D;
+  let h = head + tabs;
+  if (L.tab === 'workers') h += lbWorkersHtml(D);
+  else if (L.tab === 'adv') h += lbAdvHtml(D);
+  else h += lbPayHtml(D);
+  return modPage('العمالة والأجور', h);
+};
+MOD.quiet.add('labor');
+
+function lbRows(D) {
+  const byW = {}; D.lines.forEach(l => { byW[l.worker_id] = l; });
+  return D.workers.filter(w => w.is_active || byW[w.id] || D.advs.some(a => a.worker_id === w.id)).map(w => {
+    const line = byW[w.id] || null, adv = advNet(D.advs, w.id);
+    return { w, line, adv, c: line ? payCalc(line, adv) : null };
+  });
+}
+function lbPayHtml(D) {
+  const rows = lbRows(D); const withLine = rows.filter(r => r.line);
+  const tot = k => r3(sumBy(withLine, r => r.c[k]));
+  const paid = r3(sumBy(withLine, r => num(r.line.paid_amount)));
+  let h = '<div class="panel"><div class="row between"><span class="muted">إجمالي المستحقات</span><b class="num">' + money(tot('ent')) + '</b></div>' +
+    '<div class="row between"><span class="muted">السلف والمسحوبات المخصومة</span><b class="num">' + money(tot('adv')) + '</b></div>' +
+    '<div class="row between"><span class="muted">الخصومات</span><b class="num">' + money(r3(sumBy(withLine, r => num(r.line.deductions)))) + '</b></div>' +
+    '<div class="row between" style="margin-top:6px"><b>الصافي المستحق</b><b class="num" style="font-size:20px">' + money(tot('net')) + '</b></div>' +
+    '<div class="row between"><span class="muted">المدفوع</span><b class="num">' + money(paid) + '</b></div>' +
+    '<div class="row between"><span class="muted">المتبقي</span><b class="num">' + money(r3(tot('net') - paid)) + '</b></div>' +
+    '<div class="row between"><span class="muted">تكلفة إعاشة الفريق (لا تُخصم)</span><b class="num">' + money(tot('living')) + '</b></div></div>';
+  h += rows.length ? rows.map(r => {
+    const c = r.c; const st = !r.line ? 'بلا كشف' : (c.net > 0.0005 && c.left <= 0.0005 ? 'مدفوع' : (num(r.line.paid_amount) > 0.0005 ? 'مدفوع جزئيًا' : (c.net <= 0.0005 ? 'لا مستحق' : 'غير مدفوع')));
+    return '<button class="card" data-act="lbPay" data-id="' + esc(r.w.id) + '"><div class="row between"><b>' + esc(r.w.name_ar) + (r.w.is_active ? '' : ' <span class="tag">موقوف</span>') + '</b><span class="tag"' + (st === 'مدفوع' ? ' style="color:#2E7D32;border-color:#2E7D32"' : '') + '>' + st + '</span></div>' +
+      (c ? '<div class="muted">' + bn(money(num(r.line.days_worked))) + ' يوم · الصافي ' + bn(money(c.net)) + (c.left > 0.0005 ? ' · المتبقي ' + bn(money(c.left)) : '') + '</div>' : '<div class="muted">اضغط لتسجيل أيام العمل' + (r.adv ? ' · سلف ' + bn(money(r.adv)) : '') + '</div>') + '</button>';
+  }).join('') : '<div class="center">لا يوجد عمال بعد. أضف العمال من تبويب «العمال».</div>';
+  if (withLine.length) h += '<button class="btn out" style="margin-top:6px" data-act="lbCsv">تنزيل كشف الشهر (CSV)</button>';
+  return h;
+}
+function lbAdvHtml(D) {
+  const wn = id => (D.workers.find(w => w.id === id) || {}).name_ar || '—';
+  let h = (lbManage() ? '<button class="btn" data-act="lbAdvNew">+ تسجيل سلفة أو سحب أو سداد</button>' : '') +
+    '<div class="muted" style="margin:8px 0">المعروض: ما يُخصم من رواتب ' + esc(monthLabel(lbS().period)) + '. السلفة والسحب يزيدان على العامل، والسداد ينقص.</div>';
+  h += D.advs.length ? D.advs.map(a => {
+    const own = String(a.entry_date).slice(0, 7);
+    return '<div class="panel"><div class="row between"><b>' + esc(wn(a.worker_id)) + '</b><b class="num" style="' + (a.kind === 'repayment' ? 'color:#2E7D32' : '') + '">' + (a.kind === 'repayment' ? '−' : '') + money(num(a.amount)) + '</b></div>' +
+      '<div class="muted">' + LB_KIND[a.kind] + ' · ' + bn(fmtD(a.entry_date)) + ' · ' + esc(PAY_METHOD[a.method] || a.method) + (a.deduct_period && a.deduct_period !== own ? ' · تُخصم من ' + esc(monthLabel(a.deduct_period)) : '') + '</div>' +
+      (a.notes ? '<div class="small">' + esc(a.notes) + '</div>' : '') +
+      (lbManage() ? '<div style="margin-top:6px"><button class="btn sm out" data-act="lbAdvDel" data-id="' + esc(a.id) + '">حذف</button></div>' : '') + '</div>';
+  }).join('') : '<div class="center">لا توجد سلف أو مسحوبات تُخصم من هذا الشهر.</div>';
+  return h;
+}
+function lbWorkersHtml(D) {
+  let h = lbManage() ? '<button class="btn" data-act="lbWkEdit" data-id="">+ عامل جديد</button>' : '';
+  h += D.workers.length ? D.workers.map(w => '<button class="card" data-act="' + (lbManage() ? 'lbWkEdit' : 'noop') + '" data-id="' + esc(w.id) + '"><div class="row between"><b>' + esc(w.name_ar) + '</b>' + (w.is_active ? '' : '<span class="tag">موقوف</span>') + '</div>' +
+    '<div class="muted">' + esc([w.job_title, w.department].filter(Boolean).join(' · ')) + (w.job_title || w.department ? ' · ' : '') + 'اليومية ' + bn(money(num(w.daily_wage))) + '</div></button>').join('') : '<div class="center">لا يوجد عمال بعد.</div>';
+  return h;
+}
+
+Object.assign(MOD.acts, {
+  noop() {},
+  lbMonth(el) { const L = lbS(); L.period = shiftMonth(L.period, parseInt(el.dataset.d, 10)); render(); },
+  lbTab(el) { lbS().tab = el.dataset.t; render(); },
+  /* ---------- workers ---------- */
+  lbWkEdit(el) {
+    const w = (M.lbd.workers || []).find(x => x.id === el.dataset.id) || null;
+    M.wk = { id: w ? w.id : null, name: w ? w.name_ar : '', job: w ? w.job_title || '' : '', dept: w ? w.department || '' : '', wage: w ? String(num(w.daily_wage)) : '', start: w ? w.start_date || '' : '', notes: w ? w.notes || '' : '' };
+    const f = (lab, k, x) => '<label class="f">' + lab + '</label><input class="in" data-b="wk.' + k + '" value="' + esc(M.wk[k]) + '"' + (x || '') + '>';
+    sheet('<h3>' + (w ? 'تعديل عامل' : 'عامل جديد') + '</h3>' + f('الاسم', 'name') + f('الوظيفة', 'job') + f('القسم', 'dept') + f('الأجر اليومي', 'wage', ' inputmode="decimal" dir="ltr"') +
+      '<label class="f">تاريخ المباشرة</label><input class="in" type="date" dir="ltr" data-b="wk.start" value="' + esc(M.wk.start) + '">' + f('ملاحظات', 'notes') +
+      '<div class="err" id="wkerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="lbWkSave">حفظ</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>' +
+      (w ? '<div style="margin-top:10px"><button class="btn out" data-act="lbWkToggle" data-id="' + esc(w.id) + '">' + (w.is_active ? 'إيقاف هذا العامل' : 'إعادة تفعيل العامل') + '</button></div>' : ''));
+  },
+  async lbWkSave(el) {
+    const err = $('#wkerr'); const W = M.wk; const wage = parseFloat(normNum(W.wage) || '0');
+    if (!W.name.trim()) { err.textContent = 'اكتب اسم العامل.'; return; }
+    if (!(wage >= 0)) { err.textContent = 'الأجر اليومي غير صالح.'; return; }
+    el.disabled = true; err.textContent = '';
+    try { await LAPI.saveWorker(W.id, W); closeSheet(); dropCache(); toast('حُفظ العامل.'); render(); }
+    catch (e) { el.disabled = false; err.textContent = /23505|duplicate/i.test((e.code || '') + (e.message || '')) ? 'رمز العامل مكرر.' : errText(e); }
+  },
+  async lbWkToggle(el) {
+    const w = (M.lbd.workers || []).find(x => x.id === el.dataset.id); if (!w) return;
+    try { await LAPI.setActive(w.id, !w.is_active); closeSheet(); dropCache(); toast(w.is_active ? 'أُوقف العامل.' : 'أُعيد تفعيل العامل.'); render(); } catch (e) { toast(errText(e)); }
+  },
+  /* ---------- a worker's month ---------- */
+  lbPay(el) {
+    const D = M.lbd; const w = D.workers.find(x => x.id === el.dataset.id); if (!w) return;
+    const line = D.lines.find(l => l.worker_id === w.id) || null; const s = n => (n == null || n === 0 ? '' : String(n));
+    M.lp = { wid: w.id, lineId: line ? line.id : null, days: line ? s(num(line.days_worked)) : '', wage: String(line ? num(line.daily_wage) : num(w.daily_wage)), allow: line ? s(num(line.allowances)) : '', over: line ? s(num(line.overtime)) : '',
+      ded: line ? s(num(line.deductions)) : '', living: line ? s(num(line.living_daily)) : '', paid: line ? s(num(line.paid_amount)) : '', paid_on: line && line.paid_on ? line.paid_on : today(), method: line && line.pay_method ? line.pay_method : 'cash', notes: line ? line.notes || '' : '' };
+    const f = (lab, k, ph) => '<label class="f">' + lab + '</label><input class="in" inputmode="decimal" dir="ltr" data-b="lp.' + k + '" data-u="lpCalc" placeholder="' + (ph || '0') + '" value="' + esc(M.lp[k]) + '"' + (lbManage() ? '' : ' disabled') + '>';
+    sheet('<h3>' + esc(w.name_ar) + ' · ' + esc(monthLabel(lbS().period)) + '</h3>' + f('أيام العمل', 'days') + f('الأجر اليومي', 'wage') + f('بدلات', 'allow') + f('إضافي', 'over') + f('خصومات', 'ded') + f('إعاشة لليوم (تكلفة فقط)', 'living') +
+      '<div class="panel" id="lpcalc" style="margin-top:10px"></div>' +
+      '<label class="f">المدفوع</label><input class="in" id="lppaid" inputmode="decimal" dir="ltr" data-b="lp.paid" data-u="lpCalc" placeholder="0" value="' + esc(M.lp.paid) + '"' + (lbManage() ? '' : ' disabled') + '>' +
+      (lbManage() ? '<div class="row" style="margin:6px 0"><button class="btn sm out" data-act="lbFull">دفع المتبقي كاملًا</button></div>' : '') +
+      '<label class="f">تاريخ الدفع</label><input class="in" type="date" dir="ltr" data-b="lp.paid_on" value="' + esc(M.lp.paid_on) + '"' + (lbManage() ? '' : ' disabled') + '>' +
+      '<label class="f">طريقة الدفع</label><div class="chips" id="lpmeth">' + Object.keys(PAY_METHOD).map(k => '<button class="pill' + (k === M.lp.method ? ' on' : '') + '" data-act="lbMeth" data-m="' + k + '">' + PAY_METHOD[k] + '</button>').join('') + '</div>' +
+      '<div class="err" id="lperr"></div><div class="row" style="margin-top:10px">' + (lbManage() ? '<button class="btn" data-act="lbPaySave">حفظ</button>' : '') + '<button class="btn out" data-act="closeSheet">' + (lbManage() ? 'إلغاء' : 'إغلاق') + '</button></div>');
+    MOD.upd.lpCalc();
+  },
+  lbMeth(el) { M.lp.method = el.dataset.m; document.querySelectorAll('#lpmeth .pill').forEach(b => b.classList.toggle('on', b === el)); },
+  lbFull() { const c = lpNow(); if (c.net > 0) { M.lp.paid = String(c.net); const p = $('#lppaid'); if (p) p.value = M.lp.paid; MOD.upd.lpCalc(); } },
+  async lbPaySave(el) {
+    const err = $('#lperr'); const P = M.lp; const D = M.lbd; const n = k => parseFloat(normNum(P[k]) || '0');
+    const vals = { days_worked: n('days'), daily_wage: n('wage'), allowances: n('allow'), overtime: n('over'), deductions: n('ded'), living_daily: n('living'), paid_amount: n('paid') };
+    if (Object.values(vals).some(v => isNaN(v) || v < 0)) { err.textContent = 'تحقق من الأرقام: لا قيم سالبة.'; return; }
+    if (vals.days_worked > 31) { err.textContent = 'أيام العمل لا تزيد على 31.'; return; }
+    if (vals.paid_amount > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(P.paid_on || '')) { err.textContent = 'اختر تاريخ الدفع.'; return; }
+    const line = D.lines.find(l => l.id === P.lineId) || null;
+    const b = Object.assign({ period: lbS().period, worker_id: P.wid, paid_on: vals.paid_amount > 0 ? P.paid_on : null, pay_method: vals.paid_amount > 0 ? P.method : null }, vals);
+    if (line) { delete b.period; delete b.worker_id; }
+    el.disabled = true; err.textContent = '';
+    try { await LAPI.savePay(line, b); closeSheet(); dropCache(); toast('حُفظ كشف العامل.'); render(); }
+    catch (e) { el.disabled = false; err.textContent = errText(e); }
+  },
+  /* ---------- advances ---------- */
+  lbAdvNew() {
+    const ws = (M.lbd.workers || []).filter(w => w.is_active);
+    if (!ws.length) { toast('أضف عمالًا أولًا من تبويب «العمال».'); return; }
+    M.av = { wid: ws[0].id, kind: 'advance', amount: '', date: today(), deduct: lbS().period, method: 'cash', notes: '' };
+    sheet('<h3>سلفة أو سحب أو سداد</h3><label class="f">العامل</label><select class="in" data-b="av.wid">' + ws.map(w => '<option value="' + esc(w.id) + '">' + esc(w.name_ar) + '</option>').join('') + '</select>' +
+      '<label class="f">النوع</label><div class="chips" id="avkind">' + Object.keys(LB_KIND).map(k => '<button class="pill' + (k === 'advance' ? ' on' : '') + '" data-act="avKind" data-k="' + k + '">' + LB_KIND[k] + '</button>').join('') + '</div>' +
+      '<label class="f">المبلغ</label><input class="in" inputmode="decimal" dir="ltr" data-b="av.amount">' +
+      '<label class="f">التاريخ</label><input class="in" type="date" dir="ltr" data-b="av.date" value="' + esc(M.av.date) + '">' +
+      '<label class="f">يُخصم من رواتب شهر</label><input class="in" type="month" dir="ltr" data-b="av.deduct" value="' + esc(M.av.deduct) + '">' +
+      '<label class="f">طريقة الدفع</label><div class="chips" id="avmeth">' + Object.keys(PAY_METHOD).map(k => '<button class="pill' + (k === 'cash' ? ' on' : '') + '" data-act="avMeth" data-m="' + k + '">' + PAY_METHOD[k] + '</button>').join('') + '</div>' +
+      '<label class="f">ملاحظات (اختياري)</label><input class="in" data-b="av.notes">' +
+      '<div class="err" id="averr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="lbAdvSave">حفظ</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
+  },
+  avKind(el) { M.av.kind = el.dataset.k; document.querySelectorAll('#avkind .pill').forEach(b => b.classList.toggle('on', b === el)); },
+  avMeth(el) { M.av.method = el.dataset.m; document.querySelectorAll('#avmeth .pill').forEach(b => b.classList.toggle('on', b === el)); },
+  async lbAdvSave(el) {
+    const err = $('#averr'); const A = M.av; const amt = parseFloat(normNum(A.amount));
+    if (!(amt > 0)) { err.textContent = 'اكتب مبلغًا أكبر من صفر.'; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(A.date || '')) { err.textContent = 'اختر التاريخ.'; return; }
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(A.deduct || '')) { err.textContent = 'اختر شهر الخصم.'; return; }
+    el.disabled = true; err.textContent = '';
+    try {
+      await LAPI.addAdv({ worker_id: A.wid, entry_date: A.date, kind: A.kind, amount: r3(amt), method: A.method, deduct_period: A.deduct, notes: (A.notes || '').trim() || null });
+      closeSheet(); dropCache(); toast('سُجّل ' + LB_KIND[A.kind] + '.'); render();
+    } catch (e) { el.disabled = false; err.textContent = errText(e); }
+  },
+  lbAdvDel(el) {
+    sheet('<h3>حذف هذا السجل؟</h3><div class="muted">يتغيّر صافي راتب العامل في شهر الخصم. يبقى الحذف مسجلًا في سجل التدقيق.</div><div class="row" style="margin-top:12px"><button class="btn danger" data-act="lbAdvDelGo" data-id="' + esc(el.dataset.id) + '">حذف</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
+  },
+  async lbAdvDelGo(el) {
+    el.disabled = true;
+    try { await LAPI.delAdv(el.dataset.id); closeSheet(); dropCache(); toast('حُذف السجل.'); render(); } catch (e) { el.disabled = false; toast(errText(e)); }
+  },
+  lbCsv() {
+    const D = M.lbd; const rows = [['العامل', 'أيام العمل', 'الأجر اليومي', 'الأجر', 'بدلات', 'إضافي', 'الخصومات', 'السلف', 'الصافي', 'المدفوع', 'المتبقي', 'إعاشة (تكلفة)']];
+    lbRows(D).filter(r => r.line).forEach(r => { const c = r.c, L = r.line; rows.push([r.w.name_ar, num(L.days_worked), num(L.daily_wage), c.gross, num(L.allowances), num(L.overtime), num(L.deductions), c.adv, c.net, num(L.paid_amount), c.left, c.living]); });
+    const n = 'zico-payroll-' + lbS().period + '.csv'; const size = download(n, toCsv(rows)); toast('نُزِّل الملف ' + n + ' (' + Math.max(1, Math.round(size / 1024)) + ' ك.ب).');
+  }
+});
+/* the live figures of the open payroll sheet */
+function lpNow() {
+  const P = M.lp, D = M.lbd, n = k => parseFloat(normNum(P[k]) || '0') || 0;
+  return payCalc({ days_worked: n('days'), daily_wage: n('wage'), allowances: n('allow'), overtime: n('over'), deductions: n('ded'), living_daily: n('living'), paid_amount: n('paid') }, advNet(D.advs, P.wid));
+}
+MOD.upd.lpCalc = () => {
+  const c = lpNow(); const el = $('#lpcalc'); if (!el) return;
+  el.innerHTML = '<div class="row between"><span class="muted">الأجر (أيام × يومية)</span><b class="num">' + money(c.gross) + '</b></div><div class="row between"><span class="muted">إجمالي المستحق</span><b class="num">' + money(c.ent) + '</b></div>' +
+    '<div class="row between"><span class="muted">سلف ومسحوبات الشهر</span><b class="num">' + money(c.adv) + '</b></div><div class="row between"><b>الصافي</b><b class="num" style="font-size:20px' + (c.net < 0 ? ';color:var(--err)' : '') + '">' + money(c.net) + '</b></div>' +
+    '<div class="row between"><span class="muted">المتبقي بعد المدفوع</span><b class="num">' + money(c.left) + '</b></div><div class="row between"><span class="muted">تكلفة الإعاشة</span><b class="num">' + money(c.living) + '</b></div>';
+};
 
 Object.assign(ACT, MOD.acts);
 
