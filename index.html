@@ -46,6 +46,8 @@ main{padding:16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
 .pill{min-height:48px;padding:0 16px;border:1px solid var(--g4);background:#fff;border-radius:2px;font-weight:600;cursor:pointer}
 .pill.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tiles{display:grid;gap:10px;margin-bottom:14px}.tile{display:flex;align-items:center;gap:14px;width:100%;text-align:start;background:#fff;border:1px solid var(--g4);border-inline-start:6px solid var(--gold);border-radius:2px;padding:16px;min-height:88px;cursor:pointer}.tile .ic{font-size:30px;width:44px;text-align:center;flex:none}.tile h3{margin:0;font-size:19px}.tile .d{font-size:13px;color:var(--g2);margin-top:3px}.tile .n{margin-inline-start:auto;flex:none}
+.seg{display:flex;gap:6px;overflow-x:auto;margin:0 0 14px;padding-bottom:2px}.seg .pill{min-height:44px;padding:0 14px;white-space:nowrap;flex:0 0 auto}
 label.f{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
 .in{width:100%;min-height:52px;padding:10px 14px;background:#fff;border:1px solid var(--g4);border-radius:2px;font-size:16px}
 .in:focus{outline:0;border-color:var(--ink);border-width:1.5px}
@@ -55,7 +57,7 @@ textarea.in{min-height:76px}
 .warn{background:#FDECD6;color:#8A4B00;padding:10px 12px;border-radius:2px;font-size:14px;margin:8px 0}
 .banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--gold-pale);border:1px solid var(--gold);border-radius:2px;padding:10px 12px;margin-bottom:10px;font-size:14px}
 .bar{position:fixed;bottom:0;inset-inline:0;z-index:6;background:#fff;border-top:1px solid var(--g4);padding-bottom:var(--sab)}
-.bar div{max-width:560px;margin:0 auto;height:72px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+.bar div{max-width:560px;margin:0 auto;height:72px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}.bar button{min-width:0}
 .bar button{border:0;background:none;height:72px;font-size:12px;color:var(--g2);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .bar button b{font-size:20px;font-weight:400}.bar button.on{color:var(--ink);font-weight:700}
 .bar button.plus b{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:300}
@@ -396,10 +398,7 @@ function contextView(opts) {
     opts.map(o => '<button class="card" data-act="pickCtx" data-kind="' + o.kind + '" data-id="' + esc(o.id) + '" data-name="' + esc(o.name) + '"><h4>' + esc(o.name) + '</h4></button>').join('') + '</div></div>';
 }
 function shell(inner, title, sub, showNav) {
-  const nav = showNav ? '<nav class="bar"><div>' +
-    [['home', '⌂', 'الرئيسية'], ['items', '▤', 'الأصناف']].map(n => navBtn(n)).join('') +
-    '<button class="plus" data-act="quickMenu" aria-label="حركة جديدة"><b>+</b></button>' +
-    [['log', '≡', 'السجل'], ['more', '⋯', 'المزيد']].map(n => navBtn(n)).join('') + '</div></nav>' : '';
+  const nav = showNav ? navHtml() : '';
   return '<div id="app"><header class="top"><div><div class="t1">' + esc(title) + '</div><div class="t2"><span class="dot' + (S.online ? '' : ' off') + '"></span>' + esc(sub) + '</div></div>' +
     '<button class="ic" data-act="refresh" aria-label="تحديث">↻</button></header><main>' + inner + '</main>' + nav + '</div>';
 }
@@ -429,23 +428,34 @@ function homeView() {
   const cnt = { red: 0, yellow: 0, orange: 0, green: 0, none: 0 };
   items.forEach(i => { cnt[i.level || 'none']++; });
   const tracked = items.length - cnt.none;
-  const need = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1))).slice(0, 8);
+  const needAll = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1)));
+  const need = needAll.slice(0, 6);
   const q = Queue.all().length;
+  const secs = SECTIONS.filter(secOk);
   let h = '';
-  if (can('stock.receive')) h += '<button class="btn" data-go="receive" id="homeRcv" style="margin-bottom:12px">استلام بضاعة بفاتورة (صورة / PDF)</button>';
   if (can('stock.approve') && S.pending.length) h += '<div class="banner"><span>' + S.pending.length + ' حركة بانتظار اعتمادك</span><button class="btn sm" data-go="approvals">مراجعة</button></div>';
   if (q) h += '<div class="banner"><span>' + q + ' حركة محفوظة على الهاتف بانتظار الإرسال</span><button class="btn sm" data-act="flush">إرسال الآن</button></div>';
-  h += '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
-    ORDER.map(l => '<div><b class="num" style="color:' + LV[l].on + '">' + cnt[l] + '</b><span style="color:' + LV[l].on + '">' + LV[l].label + '</span></div>').join('') + '</div>' +
-    '<div class="stack">' + (tracked ? ORDER.map(l => cnt[l] ? '<i style="flex:' + cnt[l] + ';background:' + LV[l].zone + '"></i>' : '').join('') : '<i style="flex:1;background:#4A473E"></i>') + '</div>' +
-    '<div class="sub" style="margin-top:8px">إجمالي الأصناف المتابَعة: ' + tracked + '</div></div>';
-  if (cnt.none) h += '<div class="muted" style="margin:6px 0">' + cnt.none + ' صنفًا بلا حدود بعد، فلا يظهر لها مستوى.</div>';
-  h += '<div class="sec"><span>تحتاج إجراءً</span><a data-go="items">عرض الكل</a></div>';
-  if (!items.length) h += '<div class="center">لا توجد أصناف بعد.<br>' + (can('catalog.manage') ? 'أضف أول صنف من الأصناف ← صنف جديد.' : '') + '</div>';
-  else if (!need.length) h += '<div class="center">' + (tracked ? 'كل الأصناف المضبوطة ضمن حدودها.' : 'لا يوجد ما يحتاج إجراءً') + '</div>';
-  else h += need.map(itemRow).join('');
-  h += '<div class="sec"><span>آخر الحركات</span><a data-go="log">عرض الكل</a></div>';
-  h += S.moves.length ? S.moves.slice(0, 5).map(t => moveCard(t)).join('') : '<div class="center">لا توجد حركات بعد. سجّل أول حركة من الزر الذهبي.</div>';
+  /* the three sections first, like the cashier's home */
+  if (secs.length) h += '<div class="tiles">' + secs.map(s => {
+    const badge = s.k === 'stock' && can('stock.view') && needAll.length ? '<span class="tag num" style="color:var(--err);border-color:var(--err)">' + needAll.length + ' تحتاج إجراءً</span>' : '';
+    return '<button class="tile" data-go="' + s.k + '"><span class="ic">' + s.ic + '</span><span><h3>' + esc(s.t) + '</h3><div class="d">' + esc(s.d) + '</div></span><span class="n">' + badge + '</span></button>';
+  }).join('') + '</div>';
+  else h += '<div class="panel"><b>لم تُمنح الدخول إلى أي قسم بعد</b><div class="muted">اطلب من المدير أن يمنحك الدخول إلى القسم الذي تعمل فيه ثم سجّل الدخول من جديد.</div></div>';
+  if (can('stock.receive')) h += '<button class="btn" data-go="receive" id="homeRcv" style="margin-bottom:12px">استلام بضاعة بفاتورة (صورة / PDF)</button>';
+  if (can('stock.view')) {
+    if (quickTypes().length) h += '<button class="btn out" data-act="quickMenu" id="homeQuick" style="margin-bottom:12px">+ حركة مخزون جديدة</button>';
+    h += '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
+      ORDER.map(l => '<div><b class="num" style="color:' + LV[l].on + '">' + cnt[l] + '</b><span style="color:' + LV[l].on + '">' + LV[l].label + '</span></div>').join('') + '</div>' +
+      '<div class="stack">' + (tracked ? ORDER.map(l => cnt[l] ? '<i style="flex:' + cnt[l] + ';background:' + LV[l].zone + '"></i>' : '').join('') : '<i style="flex:1;background:#4A473E"></i>') + '</div>' +
+      '<div class="sub" style="margin-top:8px">إجمالي الأصناف المتابَعة: ' + tracked + '</div></div>';
+    if (cnt.none) h += '<div class="muted" style="margin:6px 0">' + cnt.none + ' صنفًا بلا حدود بعد، فلا يظهر لها مستوى.</div>';
+    h += '<div class="sec"><span>تحتاج إجراءً</span><a data-go="items">عرض الكل</a></div>';
+    if (!items.length) h += '<div class="center">لا توجد أصناف بعد.<br>' + (can('catalog.manage') ? 'أضف أول صنف من المخزن ← الأصناف ← صنف جديد.' : '') + '</div>';
+    else if (!need.length) h += '<div class="center">' + (tracked ? 'كل الأصناف المضبوطة ضمن حدودها.' : 'لا يوجد ما يحتاج إجراءً') + '</div>';
+    else h += need.map(itemRow).join('');
+    h += '<div class="sec"><span>آخر الحركات</span><a data-go="log">عرض الكل</a></div>';
+    h += S.moves.length ? S.moves.slice(0, 5).map(t => moveCard(t)).join('') : '<div class="center">لا توجد حركات بعد. سجّل أول حركة من «+ حركة مخزون جديدة».</div>';
+  }
   return shell(h, 'مخزون مطعم زيكو', c.branchName, true);
 }
 
@@ -457,11 +467,11 @@ function itemsListHtml() {
 }
 function itemsView() {
   const fl = [['all', 'الكل'], ['red', 'حرج'], ['yellow', 'منخفض'], ['orange', 'دون الهدف'], ['green', 'متوفر'], ['none', 'بلا حدود']];
-  const h = '<div class="row"><input class="in grow" id="sq" type="search" placeholder="ابحث عن صنف أو اكتب رمزه" value="' + esc(itemsUI.text) + '">' +
+  const h = (quickTypes().length ? '<button class="btn out" data-act="quickMenu" style="margin-bottom:10px">+ حركة مخزون جديدة</button>' : '') + '<div class="row"><input class="in grow" id="sq" type="search" placeholder="ابحث عن صنف أو اكتب رمزه" value="' + esc(itemsUI.text) + '">' +
     (can('catalog.manage') ? '<button class="btn sm" style="min-height:52px" data-go="new-item">+ صنف</button>' : '') + '</div>' +
     '<div class="chips" style="margin-top:10px">' + fl.map(f => '<button class="pill' + (itemsUI.f === f[0] ? ' on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('') + '</div>' +
     '<div id="ilist">' + itemsListHtml() + '</div>';
-  return shell(h, 'الأصناف', S.ctx.branchName, true);
+  return secFrame('stock', h);
 }
 
 function itemView(id) {
@@ -625,11 +635,11 @@ function openPicker() {
 
 function logView() {
   const h = S.moves.length ? S.moves.map(t => moveCard(t, 'log')).join('') : '<div class="center">لا توجد حركات بعد</div>';
-  return shell(h, 'سجل الحركات', S.ctx.branchName, true);
+  return secFrame('stock', h);
 }
 function approvalsView() {
-  const h = subHead('الاعتمادات', 'more') + (S.pending.length ? S.pending.map(t => moveCard(t, 'approve')).join('') : '<div class="center">لا توجد حركات بانتظار الاعتماد</div>');
-  return shell(h, 'الاعتمادات', S.ctx.branchName, false);
+  const h = (S.pending.length ? S.pending.map(t => moveCard(t, 'approve')).join('') : '<div class="center">لا توجد حركات بانتظار الاعتماد</div>');
+  return secFrame('stock', h);
 }
 function moreView() {
   const q = Queue.all();
@@ -637,7 +647,6 @@ function moreView() {
     '<div class="kv"><span>المنشأة والفرع</span><b>' + esc(S.ctx.orgName) + ' · ' + esc(S.ctx.branchName) + '</b></div>' +
     '<div class="kv"><span>الاتصال</span><b>' + (S.online ? 'متصل' : 'لا يوجد اتصال') + '</b></div></div>';
   h += menuHtml();
-  if (can('stock.approve')) h += '<button class="card" data-go="approvals"><div class="row between"><b>الاعتمادات</b><span class="chip none">' + S.pending.length + '</span></div></button>';
   h += '<button class="card" data-act="changeCtx"><b>تغيير المنشأة أو الفرع</b></button>';
   h += '<div class="sec"><span>حركات محفوظة على الهاتف</span></div>' + (q.length ? '<div class="panel">' + q.length + ' حركة بانتظار الإرسال.</div><button class="btn" data-act="flush">إرسال الآن</button>' : '<div class="muted">لا توجد حركات بانتظار الإرسال.</div>');
   h += '<div style="margin-top:24px"><button class="btn out" data-act="signOut">تسجيل الخروج</button></div><p class="muted">نسخة الويب التجريبية</p>';
@@ -664,8 +673,15 @@ function render() {
     if (r.name !== 'count' && r.name !== 'invsetup') M.cn = null;
     if (r.name !== 'supplier') M.sf = null;
   }
+  const landing = secByKey(r.name);
+  if (landing) {
+    const sub = secSubs(landing)[0];
+    if (sub) { history.replaceState(null, '', '#/' + sub[0]); return render(); }
+  }
+  const gate = secByKey(secOfRoute(r.name));
   let html;
-  if (r.name === 'items') html = itemsView();
+  if (gate && !secOk(gate)) html = shell(subHead('غير مصرّح', 'home') + '<div class="panel"><b>لا تملك الدخول إلى قسم «' + esc(gate.t) + '»</b><div class="muted">اطلب من المدير منحك الدخول إليه.</div></div>', gate.t, S.ctx.branchName, false);
+  else if (r.name === 'items') html = itemsView();
   else if (r.name === 'log') html = logView();
   else if (r.name === 'more') html = moreView();
   else if (r.name === 'approvals') html = approvalsView();
@@ -920,7 +936,54 @@ function loadOnce(key, loader) {
 const dropCache = () => { M.cache = {}; };
 const loadingHtml = '<div class="center">جارٍ التحميل…</div>';
 const errHtml = (e, retry) => '<div class="panel"><div class="err">' + esc(errText(e)) + '</div><button class="btn sm out" data-act="mRetry">إعادة المحاولة</button></div>';
-function modPage(title, inner, fb) { return shell(subHead(title, fb || 'more') + inner, 'مخزون مطعم زيكو', S.ctx.branchName, false); }
+/* ---------- the three main sections (the cashier-style home) ----------
+   Each section is a set of the screens that already exist. Access is decided by the permission codes below, which the database
+   itself enforces (row level security), so hiding a tab here is only the courtesy; the manager grants a level per person:
+   none / view / data entry (migration 0013 overrides, set from the users screen). */
+const SECTIONS = [
+  { k: 'purch', t: 'المشتريات والموردون', short: 'المشتريات', ic: '⇩', d: 'فواتير الاستلام وطلبات الشراء والموردون وسداد الحسابات',
+    seeAny: ['purchasing.view', 'payables.view', 'stock.receive'],
+    view: ['purchasing.view', 'payables.view'],
+    entry: ['purchasing.manage', 'payables.manage', 'stock.receive', 'imports.run', 'attachments.view', 'attachments.upload'],
+    subs: [['receipts', 'الفواتير', () => can('purchasing.view') || can('stock.receive')], ['orders', 'الطلبات', () => can('purchasing.view')],
+      ['suppliers', 'الموردون', () => can('purchasing.view')], ['payables', 'الحسابات والسداد', () => can('payables.view')]] },
+  { k: 'stock', t: 'المخزن والجرد', short: 'المخزن', ic: '▤', d: 'مستويات المخزون والجرد والحركات',
+    seeAny: ['stock.view', 'counts.operate'],
+    view: ['stock.view'],
+    entry: ['stock.issue', 'stock.transfer', 'stock.waste', 'counts.operate'],
+    subs: [['items', 'الأصناف', () => can('stock.view')], ['counts', 'الجرد', () => can('stock.view')], ['log', 'الحركات', () => can('stock.view')],
+      ['approvals', 'الاعتمادات', () => can('stock.approve')]] },
+  { k: 'hr', t: 'العمالة والأجور', short: 'العمالة', ic: '☰', d: 'العمال وكشف الأجور والسلف والمسحوبات',
+    seeAny: ['labor.view'],
+    view: ['labor.view'],
+    entry: ['labor.manage'],
+    subs: [['labor', 'العمالة والأجور', () => can('labor.view')]] }
+];
+const SEC_CODES = Array.from(new Set(SECTIONS.reduce((a, s) => a.concat(s.view, s.entry), [])));
+const secOk = s => s.seeAny.some(c => can(c));
+const secSubs = s => s.subs.filter(x => x[2]());
+const ROUTE_SEC = { receipts: 'purch', receive: 'purch', orders: 'purch', 'order-new': 'purch', order: 'purch', suppliers: 'purch', supplier: 'purch', payables: 'purch', payable: 'purch',
+  items: 'stock', item: 'stock', 'new-item': 'stock', counts: 'stock', count: 'stock', log: 'stock', approvals: 'stock', quick: 'stock', labor: 'hr' };
+const secOfRoute = n => ROUTE_SEC[n] || '';
+const secByKey = k => SECTIONS.find(s => s.k === k) || null;
+function navHtml() {
+  const secs = SECTIONS.filter(secOk), cur = secOfRoute(S.route.name), nm = S.route.name;
+  const btn = (go, ic, l, on) => '<button data-go="' + go + '" class="' + (on ? 'on' : '') + '"><b>' + ic + '</b>' + l + '</button>';
+  const n = secs.length + 2;
+  return '<nav class="bar"><div style="grid-template-columns:repeat(' + n + ',1fr)">' + btn('home', '⌂', 'الرئيسية', nm === 'home' || nm === '') +
+    secs.map(s => btn(s.k, s.ic, s.short, cur === s.k)).join('') + btn('more', '⋯', 'المزيد', ['more', 'reports', 'data', 'users', 'invsetup'].includes(nm)) + '</div></nav>';
+}
+/* a list screen of a section: the section name on top, the tabs of its screens, then the screen itself */
+function secFrame(key, inner) {
+  const s = secByKey(key); const subs = secSubs(s);
+  const strip = subs.length > 1 ? '<div class="seg">' + subs.map(x => '<button class="pill' + (S.route.name === x[0] ? ' on' : '') + '" data-go="' + x[0] + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
+  return shell(strip + inner, s.t, S.ctx.branchName, true);
+}
+function modPage(title, inner, fb) {
+  const sk = !fb && secOfRoute(S.route.name);
+  if (sk && secByKey(sk)) return secFrame(sk, inner);
+  return shell(subHead(title, fb || 'more') + inner, 'مخزون مطعم زيكو', S.ctx.branchName, false);
+}
 function modPageNav(title, inner) { return shell(inner, title, S.ctx.branchName, true); }
 function selectHtml(bind, val, opts, ph, extra) {
   return '<select class="in" data-b="' + bind + '" ' + (extra || '') + '><option value="">' + esc(ph) + '</option>' +
@@ -1013,20 +1076,14 @@ function photoBlock(it) {
 
 /* ---------- menu on the "more" screen ---------- */
 MOD.menu = [
-  ['counts', 'الجرد', 'عدّ فعلي للمخزون وتسوية الفروقات', () => can('stock.view')],
-  ['suppliers', 'الموردون', 'بيانات الموردين وأسعارهم', () => can('purchasing.view')],
-  ['orders', 'طلبات الشراء', 'طلب من مورد ثم الاستلام عليه', () => can('purchasing.view')],
-  ['receipts', 'فواتير الاستلام', 'استلام بضاعة من مورد مع الفاتورة', () => can('purchasing.view') || can('stock.receive')],
-  ['payables', 'حسابات الموردين', 'المستحق لكل مورد، الفواتير المتأخرة، تسجيل السداد', () => can('payables.view')],
-  ['labor', 'العمالة والأجور', 'العمال، كشف الرواتب الشهري، السلف والمسحوبات', () => can('labor.view')],
   ['reports', 'التقارير', 'قيمة المخزون، الصرف، الهالك، المشتريات', () => can('reports.view') || can('stock.view')],
   ['data', 'التصدير والاستيراد والنسخ الاحتياطي', 'ملفات CSV ونسخة كاملة من البيانات', () => can('stock.view')],
-  ['users', 'المستخدمون', 'الموظفون وصلاحياتهم', () => can('users.manage')]
+  ['users', 'المستخدمون والأقسام', 'الموظفون وما يدخلون إليه من أقسام', () => can('users.manage')]
 ];
 function menuHtml() {
   const list = MOD.menu.filter(m => m[3]());
   if (!list.length) return '';
-  return '<div class="sec"><span>الأقسام</span></div>' + list.map(m => '<button class="card" data-go="' + m[0] + '"><b>' + esc(m[1]) + '</b><div class="muted">' + esc(m[2]) + '</div></button>').join('');
+  return '<div class="sec"><span>الإدارة</span></div>' + list.map(m => '<button class="card" data-go="' + m[0] + '"><b>' + esc(m[1]) + '</b><div class="muted">' + esc(m[2]) + '</div></button>').join('');
 }
 Object.assign(MOD.acts, {
   mRetry() { dropCache(); render(); }
@@ -1045,7 +1102,7 @@ const CAPI = {
     return first(r).id;
   },
   async one(id) { return first(await rest('inventory_counts?select=*&id=eq.' + q(id) + '&' + orgQ())); },
-  lines: id => rest('inventory_count_lines?select=item_id,system_qty,counted_qty&count_id=eq.' + q(id) + '&' + orgQ()),
+  lines: id => rest('inventory_count_lines?select=item_id,system_qty,counted_qty,notes&count_id=eq.' + q(id) + '&' + orgQ()),
   balances: wh => restAll('stock_balances?select=item_id,on_hand&warehouse_id=eq.' + q(wh) + '&' + orgQ()),
   saveLines: rows => rest('inventory_count_lines?on_conflict=count_id,item_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) }),
   patch: (id, b) => rest('inventory_counts?id=eq.' + q(id) + '&' + orgQ(), patchBody(b)),
@@ -1071,9 +1128,15 @@ function cntVar(it) {
   return parseFloat(raw) - cntSys(it);
 }
 function cntStats() {
-  const c = M.cn; let counted = 0, diff = 0;
-  S.items.forEach(it => { const v = cntVar(it); if (v != null) { counted++; if (Math.abs(v) > 0.00005) diff++; } });
-  return { counted, diff };
+  const c = M.cn; let counted = 0, diff = 0, nores = 0;
+  S.items.forEach(it => { const v = cntVar(it); if (v != null) { counted++; if (Math.abs(v) > 0.00005) { diff++; if (!((c.notes && c.notes[it.id]) || '').trim()) nores++; } } });
+  return { counted, diff, nores };
+}
+/* the difference next to a counted number: green when it matches, red when it does not */
+function cntDiffHtml(v) {
+  if (v == null) return '<span class="muted">—</span>';
+  const z = Math.abs(v) < 0.00005;
+  return '<b class="num" style="color:' + (z ? 'var(--ok, #2f7d3a)' : 'var(--err)') + '">' + (z ? '0' : (v > 0 ? '+' : '') + fmtQty(v)) + '</b>';
 }
 MOD.routes.count = r => {
   const e = loadOnce('count:' + r.a, async () => {
@@ -1086,15 +1149,17 @@ MOD.routes.count = r => {
   if (e.err) return modPage('جرد', errHtml(e.err), 'counts');
   if (!M.cn || M.cn.id !== r.a) {
     const saved = {}, vals = {};
-    e.data.lines.forEach(l => { saved[l.item_id] = { sys: num(l.system_qty), counted: num(l.counted_qty) }; vals[l.item_id] = fmtQty(num(l.counted_qty)); });
-    M.cn = { id: r.a, count: e.data.count, bal: e.data.bal, saved, vals, dirty: {}, q: '', busy: false, scanned: {}, scan: null };
+    const notes = {};
+    e.data.lines.forEach(l => { saved[l.item_id] = { sys: num(l.system_qty), counted: num(l.counted_qty), note: l.notes || '' }; vals[l.item_id] = fmtQty(num(l.counted_qty)); notes[l.item_id] = l.notes || ''; });
+    M.cn = { id: r.a, count: e.data.count, bal: e.data.bal, saved, vals, notes, dirty: {}, q: '', busy: false, scanned: {}, scan: null };
   }
   const c = M.cn, cn = c.count; const open = cn.status === 'in_progress' && can('counts.operate');
   const st = cntStats();
   let h = '<div class="panel"><div class="row between"><b class="num">' + esc(cn.count_no || '') + '</b><span class="tag">' + esc(CNT_ST[cn.status] || cn.status) + '</span></div>' +
     '<div class="muted">' + esc(whName(cn.warehouse_id)) + ' · ' + (cn.count_type === 'partial' ? 'جرد جزئي' : 'جرد كامل') + ' · <span class="num">' + esc(cn.business_date) + '</span></div>' +
     '<div class="kv"><span>الأصناف المعدودة</span><b class="num" id="cn-counted">' + st.counted + ' / ' + S.items.length + '</b></div>' +
-    '<div class="kv"><span>أصناف بها فرق</span><b class="num" id="cn-diff">' + st.diff + '</b></div></div>';
+    '<div class="kv"><span>أصناف بها فرق</span><b class="num" id="cn-diff">' + st.diff + '</b></div>' +
+    (open ? '<div class="kv"><span>فرق بلا سبب</span><b class="num" id="cn-nores" style="color:' + (st.nores ? 'var(--err)' : 'inherit') + '">' + st.nores + '</b></div>' : '') + '</div>';
   if (open) h += cntScanBox(c) + cntUnmBlock(c);
   if (open) h += '<input class="in" id="cnq" type="search" data-flt="cnq" data-fu="cntFilter" placeholder="ابحث عن صنف" style="margin-bottom:10px">';
   h += '<div id="cnlist">' + cntRows() + '</div>';
@@ -1113,24 +1178,34 @@ function cntRows() {
   if (!open) {
     const rows = S.items.filter(i => c.saved[i.id]);
     return rows.length ? rows.map(it => { const s = c.saved[it.id]; const v = s.counted - s.sys; return '<div class="panel"><div class="row between"><b>' + esc(it.name) + '</b><span class="muted">' + esc(it.unit) + '</span></div>' +
-      '<div class="kv"><span>المتوقع</span><b class="num">' + fmtQty(s.sys) + '</b></div><div class="kv"><span>المعدود</span><b class="num">' + fmtQty(s.counted) + '</b></div>' +
-      '<div class="kv"><span>الفرق</span><b class="num" style="color:' + (v < 0 ? 'var(--err)' : 'inherit') + '">' + (v > 0 ? '+' : '') + fmtQty(v) + '</b></div></div>'; }).join('') : '<div class="center">لا توجد أصناف معدودة.</div>';
+      '<div class="kv"><span>رصيد النظام</span><b class="num">' + fmtQty(s.sys) + '</b></div><div class="kv"><span>الرصيد الفعلي</span><b class="num">' + fmtQty(s.counted) + '</b></div>' +
+      '<div class="kv"><span>الفرق</span>' + cntDiffHtml(v) + '</div>' + (s.note ? '<div class="kv"><span>سبب الفرق</span><span>' + esc(s.note) + '</span></div>' : '') + '</div>'; }).join('') : '<div class="center">لا توجد أصناف معدودة.</div>';
   }
   return list.length ? list.map(it => {
-    const v = cntVar(it);
+    const v = cntVar(it); const diff = v != null && Math.abs(v) > 0.00005;
     const sk = c.scanned && c.scanned[it.id];
-    return '<div class="panel"><div class="row between"><b>' + esc(it.name) + (sk ? ' <span class="tag">من الورقة</span>' : '') + '</b><span class="muted">المتوقع <span class="num">' + fmtQty(cntSys(it)) + '</span> ' + esc(it.unit) + '</span></div>' + (sk && sk.note ? '<div class="warn" style="margin:8px 0 0">' + esc(sk.note) + '</div>' : '') +
-      '<div class="row" style="margin-top:8px"><input class="in qty" style="font-size:26px;min-height:56px" inputmode="decimal" autocomplete="off" placeholder="المعدود" data-cnt="' + esc(it.id) + '" value="' + esc(c.vals[it.id] == null ? '' : c.vals[it.id]) + '">' +
-      '<span class="tag num" id="cv-' + esc(it.id) + '" style="min-width:64px;text-align:center">' + (v == null ? '—' : (v > 0 ? '+' : '') + fmtQty(v)) + '</span></div></div>';
+    return '<div class="panel" data-cnrow="' + esc(it.id) + '"><div class="row between"><div class="grow"><b>' + esc(it.name) + '</b>' + (sk ? ' <span class="tag">من الورقة</span>' : '') +
+      '<div class="muted small">' + esc([it.code, it.cat].filter(Boolean).join(' · ')) + '</div>' + (it.level ? '<div style="margin-top:4px">' + chip(it.level) + '</div>' : '') + '</div>' +
+      '<div style="text-align:end"><div class="muted small">رصيد النظام</div><b class="num">' + fmtQty(cntSys(it)) + '</b> <span class="muted">' + esc(it.unit) + '</span></div></div>' +
+      (sk && sk.note ? '<div class="warn" style="margin:8px 0 0">' + esc(sk.note) + '</div>' : '') +
+      '<div class="row" style="margin-top:8px;align-items:flex-end"><div class="grow"><label class="f" style="margin:0 0 4px">الرصيد الفعلي (' + esc(it.unit) + ')</label>' +
+      '<input class="in qty" style="font-size:26px;min-height:56px" inputmode="decimal" autocomplete="off" placeholder="الرصيد الفعلي" data-cnt="' + esc(it.id) + '" value="' + esc(c.vals[it.id] == null ? '' : c.vals[it.id]) + '"></div>' +
+      '<div style="min-width:84px;text-align:center"><label class="f" style="margin:0 0 4px">الفرق</label><span id="cv-' + esc(it.id) + '" style="display:block;font-size:20px;line-height:56px">' + cntDiffHtml(v) + '</span></div></div>' +
+      '<div id="cr-' + esc(it.id) + '" style="margin-top:8px;display:' + (diff ? 'block' : 'none') + '"><input class="in" data-cnr="' + esc(it.id) + '" placeholder="سبب الفرق (مطلوب عند الاعتماد)" autocomplete="off" value="' + esc((c.notes && c.notes[it.id]) || '') + '"></div></div>';
   }).join('') : '<div class="center">لا نتائج.</div>';
 }
-document.addEventListener('input', e => {
-  const t = e.target; if (!t.dataset || !t.dataset.cnt || !M.cn) return;
-  M.cn.vals[t.dataset.cnt] = t.value; M.cn.dirty[t.dataset.cnt] = true;
-  const it = itemById(t.dataset.cnt); const v = it ? cntVar(it) : null;
-  const sp = $('#cv-' + t.dataset.cnt); if (sp) sp.textContent = v == null ? '—' : (v > 0 ? '+' : '') + fmtQty(v);
-  const st = cntStats(); const a = $('#cn-counted'), b = $('#cn-diff');
+function cntLive(id) {
+  const it = itemById(id); const v = it ? cntVar(it) : null;
+  const sp = $('#cv-' + id); if (sp) sp.innerHTML = cntDiffHtml(v);
+  const cr = $('#cr-' + id); if (cr) cr.style.display = v != null && Math.abs(v) > 0.00005 ? 'block' : 'none';
+  const st = cntStats(); const a = $('#cn-counted'), b = $('#cn-diff'), n = $('#cn-nores');
   if (a) a.textContent = st.counted + ' / ' + S.items.length; if (b) b.textContent = st.diff;
+  if (n) { n.textContent = st.nores; n.style.color = st.nores ? 'var(--err)' : 'inherit'; }
+}
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset || !M.cn) return;
+  if (t.dataset.cnt) { M.cn.vals[t.dataset.cnt] = t.value; M.cn.dirty[t.dataset.cnt] = true; cntLive(t.dataset.cnt); }
+  else if (t.dataset.cnr) { M.cn.notes[t.dataset.cnr] = t.value; M.cn.dirty[t.dataset.cnr] = true; cntLive(t.dataset.cnr); }
 });
 MOD.upd.cntFilter = () => { const l = $('#cnlist'); if (l) { M.cn.q = M.cnq || ''; l.innerHTML = cntRows(); } };
 
@@ -1144,11 +1219,11 @@ async function cntPersist() {
     if (raw === '') return;
     const n = parseFloat(raw);
     if (isNaN(n) || n < 0) { bad.push(it.name); return; }
-    rows.push({ organization_id: S.ctx.orgId, count_id: c.id, item_id: it.id, system_qty: fresh[it.id] || 0, counted_qty: n, counted_by: S.session.user.id });
+    rows.push({ organization_id: S.ctx.orgId, count_id: c.id, item_id: it.id, system_qty: fresh[it.id] || 0, counted_qty: n, notes: ((c.notes && c.notes[it.id]) || '').trim() || null, counted_by: S.session.user.id });
   });
   if (bad.length) throw new Error('كمية غير صالحة في: ' + bad.slice(0, 3).join('، '));
   if (rows.length) await CAPI.saveLines(rows);
-  rows.forEach(r => { c.saved[r.item_id] = { sys: r.system_qty, counted: r.counted_qty }; c.dirty[r.item_id] = false; });
+  rows.forEach(r => { c.saved[r.item_id] = { sys: r.system_qty, counted: r.counted_qty, note: r.notes || '' }; c.dirty[r.item_id] = false; });
   Object.keys(fresh).forEach(k => { c.bal[k] = fresh[k]; });
   return rows.length;
 }
@@ -1181,8 +1256,10 @@ Object.assign(MOD.acts, {
     const lines = S.items.filter(i => c.saved[i.id]).map(it => ({ it, v: c.saved[it.id].counted - c.saved[it.id].sys })).filter(x => Math.abs(x.v) > 0.00005);
     const unc = S.items.filter(i => !c.saved[i.id]).length;
     if (!Object.keys(c.saved).length) { cntErr('لم تُعدّ أي صنف بعد.'); return; }
+    const nores = lines.filter(x => !(c.saved[x.it.id].note || '').trim());
+    if (nores.length) { cntErr('اكتب سبب الفرق للأصناف: ' + nores.slice(0, 4).map(x => x.it.name).join('، ') + (nores.length > 4 ? ' وغيرها' : '') + '.'); render(); return; }
     sheet('<h3>مراجعة الجرد</h3><div class="muted">' + Object.keys(c.saved).length + ' صنفًا معدودًا، منها ' + lines.length + ' بفرق.' + (unc && c.count.count_type === 'full' ? ' ' + unc + ' صنفًا لم يُعدّ ولن تتغير أرصدتها.' : '') + '</div>' +
-      '<div style="margin:10px 0">' + (lines.map(x => '<div class="kv"><span>' + esc(x.it.name) + '</span><b class="num" style="color:' + (x.v < 0 ? 'var(--err)' : 'inherit') + '">' + (x.v > 0 ? '+' : '') + fmtQty(x.v) + ' ' + esc(x.it.unit) + '</b></div>').join('') || '<div class="center">لا فروقات. ستُعتمد النتيجة دون حركة.</div>') + '</div>' +
+      '<div style="margin:10px 0">' + (lines.map(x => '<div class="kv"><span>' + esc(x.it.name) + '<div class="muted small">' + esc(c.saved[x.it.id].note || '') + '</div></span><b class="num" style="color:' + (x.v < 0 ? 'var(--err)' : 'inherit') + '">' + (x.v > 0 ? '+' : '') + fmtQty(x.v) + ' ' + esc(x.it.unit) + '</b></div>').join('') || '<div class="center">لا فروقات. ستُعتمد النتيجة دون حركة.</div>') + '</div>' +
       (can('stock.adjust') ? '<div class="row"><button class="btn" data-act="cntApprove">اعتماد وتسوية الفروقات</button><button class="btn out" data-act="closeSheet">رجوع</button></div>' : '<div class="warn">لا تملك صلاحية التسوية. اطلب من المدير اعتماد هذا الجرد.</div><button class="btn out" data-act="closeSheet">رجوع</button>'));
   },
   async cntApprove(el) {
@@ -1712,9 +1789,13 @@ const UAPI = {
   add: (email, role, branch) => rpc('add_member_by_email', { p_org: S.ctx.orgId, p_email: email, p_role: role, p_branch: branch || null }),
   set: (mid, role, status) => rpc('set_member', { p_org: S.ctx.orgId, p_membership: mid, p_role: role || null, p_status: status || null })
 };
-/* permissions that are given person by person on top of the role (migration 0013): wages and supplier payments */
-const EXTRA_PERMS = [['labor.view', 'عرض العمال والأجور والسلف'], ['labor.manage', 'تعديل العمال والأجور والسلف'], ['payables.view', 'عرض حسابات الموردين'], ['payables.manage', 'تسجيل سداد الموردين']];
-const EXTRA_CODES = EXTRA_PERMS.map(x => x[0]);
+/* section access: for every person the manager picks, per section, none / view / data entry. The levels are only a friendly name for sets of
+   permission codes (SECTIONS in 00_common.js). They are stored as grants and denials on top of the role (membership_permission_overrides),
+   so the database enforces them, not this screen. */
+const EXTRA_CODES = SEC_CODES;
+const LV_LABEL = ['بلا دخول', 'عرض فقط', 'إدخال بيانات'];
+const secLevelOf = (sec, st) => sec.view.every(c => st[c]) ? (sec.entry.every(c => st[c]) ? 2 : 1) : 0;
+function levelsOf(st) { const lv = {}; SECTIONS.forEach(x => { lv[x.k] = secLevelOf(x, st); }); return lv; }
 UAPI.extra = async () => {
   const list = idList(EXTRA_CODES);
   try {
@@ -1734,7 +1815,8 @@ function extraState(mid, roleId) {
   return out;
 }
 function extraHtml() {
-  return EXTRA_PERMS.map(x => '<button class="pill' + (M.ue.perms[x[0]] ? ' on' : '') + '" data-act="usPerm" data-c="' + x[0] + '">' + (M.ue.perms[x[0]] ? '✓ ' : '') + esc(x[1]) + '</button>').join('');
+  return SECTIONS.map(x => '<div style="margin:6px 0 2px"><b>' + esc(x.t) + '</b></div><div class="chips" style="margin-top:4px">' +
+    LV_LABEL.map((l, i) => '<button class="pill' + (M.ue.lv[x.k] === i ? ' on' : '') + '" data-act="usSec" data-s="' + x.k + '" data-l="' + i + '">' + (M.ue.lv[x.k] === i ? '✓ ' : '') + l + '</button>').join('') + '</div>').join('');
 }
 const missingFn = e => e && (e.code === 'PGRST202' || /Could not find the function|schema cache/i.test(e.message || ''));
 const roleName = id => { const r = ((M.um || {}).roles || []).find(x => x.id === id); return r ? r.name_ar : ''; };
@@ -1782,26 +1864,30 @@ Object.assign(MOD.acts, {
     const m = ((M.um || {}).members || []).find(x => x.membership_id === el.dataset.id); if (!m) return;
     if (m.user_id === S.session.user.id) { toast('لا يمكنك تغيير صلاحياتك بنفسك.'); return; }
     const roles = M.um.roles; M.ue = { id: m.membership_id, role: (m.role_ids || [])[0] || '', status: m.status };
-    M.ue.perms = M.um.ex ? extraState(m.membership_id, M.ue.role) : {};
+    M.ue.perms = M.um.ex ? extraState(m.membership_id, M.ue.role) : {}; M.ue.lv = levelsOf(M.ue.perms); M.ue.touched = {};
     sheet('<h3>' + esc(m.display_name || m.email || '') + '</h3><div class="muted" dir="ltr" style="text-align:start">' + esc(m.email || '') + '</div>' +
       '<label class="f">الدور</label><div class="chips" id="uerole">' + roles.map(r => '<button class="pill' + (r.id === M.ue.role ? ' on' : '') + '" data-act="usERole" data-id="' + esc(r.id) + '">' + esc(r.name_ar) + '</button>').join('') + '</div>' +
       '<label class="f">الحالة</label><div class="chips" id="uest"><button class="pill' + (m.status === 'active' ? ' on' : '') + '" data-act="usESt" data-s="active">نشط</button><button class="pill' + (m.status === 'suspended' ? ' on' : '') + '" data-act="usESt" data-s="suspended">موقوف</button></div>' +
-      (M.um.ex ? '<label class="f">صلاحيات خاصة (فوق الدور)</label><div class="chips" id="uperms">' + extraHtml() + '</div><div class="muted">الأجور والسلف وسداد الموردين لا تظهر إلا لمن تفعّلها له هنا، والمدير يملكها دائمًا.</div>' : '<div class="muted" style="margin-top:8px">الصلاحيات الخاصة بالأجور وسداد الموردين تظهر هنا بعد تشغيل ملف 0013 في Supabase.</div>') +
+      (M.um.ex ? '<label class="f">دخول الأقسام</label><div id="uperms">' + extraHtml() + '</div><div class="muted">«عرض فقط» للاطلاع، و«إدخال بيانات» للتسجيل والتعديل داخل القسم. المدير يملك كل الأقسام دائمًا.</div>' : '<div class="muted" style="margin-top:8px">الصلاحيات الخاصة بالأجور وسداد الموردين تظهر هنا بعد تشغيل ملف 0013 في Supabase.</div>') +
       '<div class="err" id="ueerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="usSave">حفظ</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
   },
   usERole(el) {
     M.ue.role = el.dataset.id; document.querySelectorAll('#uerole .pill').forEach(b => b.classList.toggle('on', b === el));
-    if (M.um.ex) { M.ue.perms = extraState(M.ue.id, M.ue.role); const c = $('#uperms'); if (c) c.innerHTML = extraHtml(); }
+    if (M.um.ex) { M.ue.perms = extraState(M.ue.id, M.ue.role); M.ue.lv = levelsOf(M.ue.perms); M.ue.touched = {}; const c = $('#uperms'); if (c) c.innerHTML = extraHtml(); }
   },
-  usPerm(el) { const c = el.dataset.c; M.ue.perms[c] = !M.ue.perms[c]; const c2 = $('#uperms'); if (c2) c2.innerHTML = extraHtml(); },
+  usSec(el) { M.ue.lv[el.dataset.s] = +el.dataset.l; M.ue.touched[el.dataset.s] = true; const c2 = $('#uperms'); if (c2) c2.innerHTML = extraHtml(); },
   usESt(el) { M.ue.status = el.dataset.s; document.querySelectorAll('#uest .pill').forEach(b => b.classList.toggle('on', b === el)); },
   async usSave(el) {
     const err = $('#ueerr'); el.disabled = true;
     try {
       await UAPI.set(M.ue.id, M.ue.role, M.ue.status);
       if (M.um.ex) {
+        /* only the sections the manager touched are rewritten; the rest keeps what the person already has */
+        const wantAll = Object.assign({}, M.ue.perms), touched = SECTIONS.filter(x => M.ue.touched[x.k]);
+        touched.forEach(x => x.view.concat(x.entry).forEach(c => { wantAll[c] = false; }));
+        touched.forEach(x => { const l = M.ue.lv[x.k]; if (l >= 1) x.view.forEach(c => { wantAll[c] = true; }); if (l >= 2) x.entry.forEach(c => { wantAll[c] = true; }); });
         for (const c of EXTRA_CODES) {   /* store only what differs from the role: a grant where the role lacks it, a denial where the role has it */
-          const want = M.ue.perms[c] ? true : false, base = roleHas(M.ue.role, c), cur = ovOf(M.ue.id, c);
+          const want = wantAll[c] ? true : false, base = roleHas(M.ue.role, c), cur = ovOf(M.ue.id, c);
           const target = want === base ? null : (want ? 'grant' : 'deny');
           if (target === (cur ? cur.effect : null)) continue;
           if (target) await UAPI.setOverride(M.ue.id, c, target); else await UAPI.clearOverride(M.ue.id, c);
