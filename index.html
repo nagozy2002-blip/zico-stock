@@ -423,39 +423,34 @@ function moveCard(t, actions) {
     (actions === 'log' && canRev && can('stock.reverse') ? '<div style="margin-top:10px"><button class="btn sm out" data-act="reverse" data-id="' + esc(t.id) + '">عكس الحركة</button></div>' : '') + '</div>';
 }
 
-function homeView() {
+/* the stock status (levels, what needs action) lives inside the stock section, on the first screen of «الجرد الفعلي» */
+function stockStatusHtml() {
   const items = S.items, c = S.ctx;
   const cnt = { red: 0, yellow: 0, orange: 0, green: 0, none: 0 };
   items.forEach(i => { cnt[i.level || 'none']++; });
   const tracked = items.length - cnt.none;
-  const needAll = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1)));
-  const need = needAll.slice(0, 6);
-  const q = Queue.all().length;
-  const secs = SECTIONS.filter(secOk);
+  const need = items.filter(i => i.level && i.level !== 'green').sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level) || (a.onHand / (a.target || 1)) - (b.onHand / (b.target || 1))).slice(0, 6);
+  let h = '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
+    ORDER.map(l => '<div><b class="num" style="color:' + LV[l].on + '">' + cnt[l] + '</b><span style="color:' + LV[l].on + '">' + LV[l].label + '</span></div>').join('') + '</div>' +
+    '<div class="stack">' + (tracked ? ORDER.map(l => cnt[l] ? '<i style="flex:' + cnt[l] + ';background:' + LV[l].zone + '"></i>' : '').join('') : '<i style="flex:1;background:#4A473E"></i>') + '</div>' +
+    '<div class="sub" style="margin-top:8px">إجمالي الأصناف المتابَعة: ' + tracked + '</div></div>';
+  if (cnt.none) h += '<div class="muted" style="margin:6px 0">' + cnt.none + ' صنفًا بلا حدود بعد، فلا يظهر لها مستوى.</div>';
+  h += '<div class="sec"><span>تحتاج إجراءً</span><a data-go="items">عرض الكل</a></div>';
+  if (!items.length) h += '<div class="center">لا توجد أصناف بعد.<br>' + (can('catalog.manage') ? 'أضف أول صنف من «المواد» ← صنف جديد.' : '') + '</div>';
+  else if (!need.length) h += '<div class="center">' + (tracked ? 'كل الأصناف المضبوطة ضمن حدودها.' : 'لا يوجد ما يحتاج إجراءً') + '</div>';
+  else h += need.map(itemRow).join('');
+  return h;
+}
+/* the home screen: only the sections, like the cashier's; every figure and list lives inside its own section */
+function homeView() {
+  const q = Queue.all().length, c = S.ctx, secs = SECTIONS.filter(secOk);
   let h = '';
   if (can('stock.approve') && S.pending.length) h += '<div class="banner"><span>' + S.pending.length + ' حركة بانتظار اعتمادك</span><button class="btn sm" data-go="approvals">مراجعة</button></div>';
   if (q) h += '<div class="banner"><span>' + q + ' حركة محفوظة على الهاتف بانتظار الإرسال</span><button class="btn sm" data-act="flush">إرسال الآن</button></div>';
-  /* the three sections first, like the cashier's home */
   if (secs.length) h += '<div class="tiles">' + secs.map(s => {
-    const badge = s.k === 'stock' && can('stock.view') && needAll.length ? '<span class="tag num" style="color:var(--err);border-color:var(--err)">' + needAll.length + ' تحتاج إجراءً</span>' : '';
-    return '<button class="tile" data-go="' + s.k + '"><span class="ic">' + s.ic + '</span><span><h3>' + esc(s.t) + '</h3><div class="d">' + esc(s.d) + '</div></span><span class="n">' + badge + '</span></button>';
+    return '<button class="tile" data-go="' + s.k + '"><span class="ic">' + s.ic + '</span><span><h3>' + esc(s.t) + '</h3><div class="d">' + esc(s.d) + '</div></span><span class="n">‹</span></button>';
   }).join('') + '</div>';
   else h += '<div class="panel"><b>لم تُمنح الدخول إلى أي قسم بعد</b><div class="muted">اطلب من المدير أن يمنحك الدخول إلى القسم الذي تعمل فيه ثم سجّل الدخول من جديد.</div></div>';
-  if (can('stock.receive')) h += '<button class="btn" data-go="receive" id="homeRcv" style="margin-bottom:12px">استلام بضاعة بفاتورة (صورة / PDF)</button>';
-  if (can('stock.view')) {
-    if (quickTypes().length) h += '<button class="btn out" data-act="quickMenu" id="homeQuick" style="margin-bottom:12px">+ حركة مخزون جديدة</button>';
-    h += '<div class="panel ink"><div class="row between"><b>حالة المخزون</b><span class="sub">' + esc(c.branchName) + ' · ' + items.length + ' صنفًا</span></div><div class="counts">' +
-      ORDER.map(l => '<div><b class="num" style="color:' + LV[l].on + '">' + cnt[l] + '</b><span style="color:' + LV[l].on + '">' + LV[l].label + '</span></div>').join('') + '</div>' +
-      '<div class="stack">' + (tracked ? ORDER.map(l => cnt[l] ? '<i style="flex:' + cnt[l] + ';background:' + LV[l].zone + '"></i>' : '').join('') : '<i style="flex:1;background:#4A473E"></i>') + '</div>' +
-      '<div class="sub" style="margin-top:8px">إجمالي الأصناف المتابَعة: ' + tracked + '</div></div>';
-    if (cnt.none) h += '<div class="muted" style="margin:6px 0">' + cnt.none + ' صنفًا بلا حدود بعد، فلا يظهر لها مستوى.</div>';
-    h += '<div class="sec"><span>تحتاج إجراءً</span><a data-go="items">عرض الكل</a></div>';
-    if (!items.length) h += '<div class="center">لا توجد أصناف بعد.<br>' + (can('catalog.manage') ? 'أضف أول صنف من المخزن ← الأصناف ← صنف جديد.' : '') + '</div>';
-    else if (!need.length) h += '<div class="center">' + (tracked ? 'كل الأصناف المضبوطة ضمن حدودها.' : 'لا يوجد ما يحتاج إجراءً') + '</div>';
-    else h += need.map(itemRow).join('');
-    h += '<div class="sec"><span>آخر الحركات</span><a data-go="log">عرض الكل</a></div>';
-    h += S.moves.length ? S.moves.slice(0, 5).map(t => moveCard(t)).join('') : '<div class="center">لا توجد حركات بعد. سجّل أول حركة من «+ حركة مخزون جديدة».</div>';
-  }
   return shell(h, 'مخزون مطعم زيكو', c.branchName, true);
 }
 
@@ -467,7 +462,7 @@ function itemsListHtml() {
 }
 function itemsView() {
   const fl = [['all', 'الكل'], ['red', 'حرج'], ['yellow', 'منخفض'], ['orange', 'دون الهدف'], ['green', 'متوفر'], ['none', 'بلا حدود']];
-  const h = (quickTypes().length ? '<button class="btn out" data-act="quickMenu" style="margin-bottom:10px">+ حركة مخزون جديدة</button>' : '') + '<div class="row"><input class="in grow" id="sq" type="search" placeholder="ابحث عن صنف أو اكتب رمزه" value="' + esc(itemsUI.text) + '">' +
+  const h = '<div class="row"><input class="in grow" id="sq" type="search" placeholder="ابحث عن صنف أو اكتب رمزه" value="' + esc(itemsUI.text) + '">' +
     (can('catalog.manage') ? '<button class="btn sm" style="min-height:52px" data-go="new-item">+ صنف</button>' : '') + '</div>' +
     '<div class="chips" style="margin-top:10px">' + fl.map(f => '<button class="pill' + (itemsUI.f === f[0] ? ' on' : '') + '" data-act="filter" data-f="' + f[0] + '">' + f[1] + '</button>').join('') + '</div>' +
     '<div id="ilist">' + itemsListHtml() + '</div>';
@@ -576,7 +571,7 @@ function quickView() {
   const sel = (key, val, opts, ph) => '<select class="in" data-qs="' + key + '"><option value="">' + ph + '</option>' + opts.map(o => '<option value="' + esc(o.id) + '"' + (val === o.id ? ' selected' : '') + '>' + esc(o.name_ar || o.name) + '</option>').join('') + '</select>';
   let h = subHead(QT[Q.type] || 'حركة', 'home');
   h += '<div class="chips">' + types.map(t => '<button class="pill' + (Q.type === t[0] ? ' on' : '') + '" data-act="qtype" data-t="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
-  if (Q.type === 'receipt' && can('stock.receive')) h += '<button class="card" data-go="receive" id="rcvInv"><b>استلام بفاتورة مورد (صورة أو PDF)</b><div class="muted">لبضاعة بفاتورة: صوّرها وتُقرأ الأصناف والأسعار تلقائيًا. وهذه الشاشة لصنف واحد بلا فاتورة.</div></button>';
+  if (Q.type === 'receipt' && can('stock.receive')) h += '<button class="card" data-go="receive/scan" id="rcvInv"><b>استلام بفاتورة مورد (صورة أو PDF)</b><div class="muted">لبضاعة بفاتورة: صوّرها وتُقرأ الأصناف والأسعار تلقائيًا. وهذه الشاشة لصنف واحد بلا فاتورة.</div></button>';
   h += '<label class="f">الصنف</label><button class="card" data-act="pickItem" style="min-height:52px">' + (it ? '<div class="row between"><b>' + esc(it.name) + '</b><span class="muted">الرصيد <span class="num">' + fmtQty(it.onHand) + '</span> ' + esc(it.unit) + '</span></div>' : '<span class="muted">اختر الصنف…</span>') + '</button>';
   h += '<label class="f">' + (Q.type === 'transfer' ? 'من مخزن' : 'المخزن') + '</label>' + sel('from', Q.from, S.whs, 'اختر المخزن');
   if (Q.type === 'transfer') h += '<label class="f">إلى مخزن</label>' + sel('to', Q.to, S.whs.filter(w => w.id !== Q.from), 'اختر مخزن الوجهة');
@@ -617,10 +612,10 @@ async function saveQ() {
   try {
     const status = await API.quickMovement(payload);
     toast(status === 'posted' ? 'سُجِّلت الحركة.' : 'أُرسلت الحركة وبانتظار الاعتماد.');
-    Q = null; go('home'); refresh(true);
+    Q = null; go('log'); refresh(true);
   } catch (e) {
     Q.busy = false;
-    if (e.conn) { Queue.add(payload); toast('لا يوجد اتصال. حُفظت الحركة على الهاتف وستُرسل تلقائيًا.'); Q = null; go('home'); }
+    if (e.conn) { Queue.add(payload); toast('لا يوجد اتصال. حُفظت الحركة على الهاتف وستُرسل تلقائيًا.'); Q = null; go('log'); }
     else { Q.err = errText(e); render(); }
   }
 }
@@ -634,7 +629,9 @@ function openPicker() {
 }
 
 function logView() {
-  const h = S.moves.length ? S.moves.map(t => moveCard(t, 'log')).join('') : '<div class="center">لا توجد حركات بعد</div>';
+  const nq = Queue.all().length;
+  const h = (nq ? '<div class="banner"><span>' + nq + ' حركة محفوظة على الهاتف بانتظار الإرسال</span><button class="btn sm" data-act="flush">إرسال الآن</button></div>' : '') + (quickTypes().length ? '<button class="btn" data-act="quickMenu" style="margin-bottom:12px">+ حركة مخزون جديدة</button>' : '') +
+    (S.moves.length ? S.moves.map(t => moveCard(t, 'log')).join('') : '<div class="center">لا توجد حركات بعد.<br>سجّل أول حركة من الزر أعلاه.</div>');
   return secFrame('stock', h);
 }
 function approvalsView() {
@@ -668,7 +665,7 @@ function render() {
   const rk = r.name + '/' + (r.a || '') + '/' + (r.b || '');
   if (M.rk !== rk) {
     M.rk = rk; M.cache = {};
-    if (r.name !== 'receive' && r.name !== 'invsetup') M.rc = null;
+    if (!['receive', 'receipts', 'invsetup'].includes(r.name) && (M.rc || M.scan)) { M.rc = null; M.scan = null; closeSheet(); }
     if (r.name !== 'order-new') M.po = null;
     if (r.name !== 'count' && r.name !== 'invsetup') M.cn = null;
     if (r.name !== 'supplier') M.sf = null;
@@ -766,7 +763,7 @@ const ACT = {
     sheet('<h3>حركة جديدة</h3>' + (can('stock.receive') ? '<button class="btn" data-act="startInv" style="margin-bottom:10px">استلام بفاتورة (صورة / PDF)</button>' : '') + '<div class="chips">' + t.map(x => '<button class="pill" style="flex:1 1 40%" data-act="startQuick" data-t="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>');
   },
   startQuick(el) { closeSheet(); Q = null; go('quick/' + el.dataset.t); },
-  startInv() { closeSheet(); go('receive'); },
+  startInv() { closeSheet(); go('receive/scan'); },
   qtype(el) { Q.type = el.dataset.t; Q.err = ''; if (Q.type !== 'transfer') Q.to = ''; render(); },
   qdir(el) { Q.dir = el.dataset.d; render(); },
   qunit(el) { Q.unitId = el.dataset.u; render(); },
@@ -945,13 +942,13 @@ const SECTIONS = [
     seeAny: ['purchasing.view', 'payables.view', 'stock.receive'],
     view: ['purchasing.view', 'payables.view'],
     entry: ['purchasing.manage', 'payables.manage', 'stock.receive', 'imports.run', 'attachments.view', 'attachments.upload'],
-    subs: [['receipts', 'الفواتير', () => can('purchasing.view') || can('stock.receive')], ['orders', 'الطلبات', () => can('purchasing.view')],
-      ['suppliers', 'الموردون', () => can('purchasing.view')], ['payables', 'الحسابات والسداد', () => can('payables.view')]] },
+    subs: [['receipts', 'الفواتير', () => can('purchasing.view') || can('stock.receive')], ['payables', 'سداد الموردين', () => can('payables.view')],
+      ['suppliers', 'الموردون', () => can('purchasing.view')], ['orders', 'الطلبات', () => can('purchasing.view')]] },
   { k: 'stock', t: 'المخزن والجرد', short: 'المخزن', ic: '▤', d: 'مستويات المخزون والجرد والحركات',
     seeAny: ['stock.view', 'counts.operate'],
     view: ['stock.view'],
     entry: ['stock.issue', 'stock.transfer', 'stock.waste', 'counts.operate'],
-    subs: [['items', 'الأصناف', () => can('stock.view')], ['counts', 'الجرد', () => can('stock.view')], ['log', 'الحركات', () => can('stock.view')],
+    subs: [['counts', 'الجرد الفعلي', () => can('stock.view')], ['log', 'حركات المخزون', () => can('stock.view')], ['items', 'المواد', () => can('stock.view')],
       ['approvals', 'الاعتمادات', () => can('stock.approve')]] },
   { k: 'hr', t: 'العمالة والأجور', short: 'العمالة', ic: '☰', d: 'العمال وكشف الأجور والسلف والمسحوبات',
     seeAny: ['labor.view'],
@@ -965,6 +962,8 @@ const secSubs = s => s.subs.filter(x => x[2]());
 const ROUTE_SEC = { receipts: 'purch', receive: 'purch', orders: 'purch', 'order-new': 'purch', order: 'purch', suppliers: 'purch', supplier: 'purch', payables: 'purch', payable: 'purch',
   items: 'stock', item: 'stock', 'new-item': 'stock', counts: 'stock', count: 'stock', log: 'stock', approvals: 'stock', quick: 'stock', labor: 'hr' };
 const secOfRoute = n => ROUTE_SEC[n] || '';
+/* a detail screen keeps its list's tab lit (the open count lights «الجرد الفعلي», an open invoice lights «الفواتير») */
+const TAB_OF = { count: 'counts', item: 'items', 'new-item': 'items', quick: 'log', receive: 'receipts', supplier: 'suppliers', order: 'orders', 'order-new': 'orders', payable: 'payables' };
 const secByKey = k => SECTIONS.find(s => s.k === k) || null;
 function navHtml() {
   const secs = SECTIONS.filter(secOk), cur = secOfRoute(S.route.name), nm = S.route.name;
@@ -976,7 +975,7 @@ function navHtml() {
 /* a list screen of a section: the section name on top, the tabs of its screens, then the screen itself */
 function secFrame(key, inner) {
   const s = secByKey(key); const subs = secSubs(s);
-  const strip = subs.length > 1 ? '<div class="seg">' + subs.map(x => '<button class="pill' + (S.route.name === x[0] ? ' on' : '') + '" data-go="' + x[0] + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
+  const strip = subs.length > 1 ? '<div class="seg">' + subs.map(x => '<button class="pill' + ((TAB_OF[S.route.name] || S.route.name) === x[0] ? ' on' : '') + '" data-go="' + x[0] + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
   return shell(strip + inner, s.t, S.ctx.branchName, true);
 }
 function modPage(title, inner, fb) {
@@ -1109,11 +1108,17 @@ const CAPI = {
   txn: id => rest('stock_transactions?select=id,status&id=eq.' + q(id) + '&' + orgQ()).then(r => r[0])
 };
 
-MOD.routes.counts = () => {
+/* «الجرد الفعلي»: opening the tab goes straight to the count that is in progress (like the cashier's count screen); with none open it shows the stock
+   status, the button that starts one, and the earlier counts. «counts/all» always shows the list. */
+MOD.routes.counts = r => {
   const e = loadOnce('counts', () => CAPI.list());
-  if (!e) return modPage('الجرد', loadingHtml);
-  if (e.err) return modPage('الجرد', errHtml(e.err));
-  let h = can('counts.operate') ? '<button class="btn" data-act="cntNew">+ جرد جديد</button>' : '';
+  if (!e) return modPage('الجرد', stockStatusHtml() + loadingHtml);
+  if (e.err) return modPage('الجرد', stockStatusHtml() + errHtml(e.err));
+  const openOne = e.data.find(c => c.status === 'in_progress');
+  if (openOne && r.a !== 'all' && can('counts.operate')) { history.replaceState(null, '', '#/count/' + openOne.id); return render(); }
+  let h = stockStatusHtml();
+  h += '<div class="sec"><span>الجرد</span></div>';
+  h += can('counts.operate') ? '<button class="btn" data-act="cntNew">+ جرد جديد</button>' : '';
   h += '<div class="muted" style="margin:10px 0">تُحفظ نتيجة العدّ أولًا، وعند الاعتماد تُسوَّى الفروقات بحركة واحدة في السجل.</div>';
   h += e.data.length ? e.data.map(c => '<button class="card" data-go="count/' + esc(c.id) + '"><div class="row between"><b class="num">' + esc(c.count_no || '—') + '</b><span class="tag">' + esc(CNT_ST[c.status] || c.status) + '</span></div>' +
     '<div class="muted">' + esc(whName(c.warehouse_id)) + ' · ' + (c.count_type === 'partial' ? 'جزئي' : 'كامل') + ' · <span class="num">' + esc(c.business_date) + '</span></div></button>').join('') : '<div class="center">لا توجد عمليات جرد بعد.</div>';
@@ -1145,8 +1150,8 @@ MOD.routes.count = r => {
     const bal = {}; (await CAPI.balances(count.warehouse_id)).forEach(b => { bal[b.item_id] = num(b.on_hand) || 0; });
     return { count, lines, bal };
   });
-  if (!e) return modPage('جرد', loadingHtml, 'counts');
-  if (e.err) return modPage('جرد', errHtml(e.err), 'counts');
+  if (!e) return modPage('جرد', loadingHtml);
+  if (e.err) return modPage('جرد', errHtml(e.err));
   if (!M.cn || M.cn.id !== r.a) {
     const saved = {}, vals = {};
     const notes = {};
@@ -1170,7 +1175,8 @@ MOD.routes.count = r => {
   } else if (cn.status === 'submitted' && can('stock.adjust')) {
     h += '<div class="warn">حركة التسوية بانتظار الاعتماد. بعد اعتمادها من الاعتمادات اضغط الزر لإنهاء الجرد.</div><button class="btn" data-act="cntFinish">تحقق وأنهِ الجرد</button>';
   }
-  return modPage('جرد ' + (cn.count_no || ''), h, 'counts');
+  h += '<div style="margin-top:14px"><button class="btn out" data-go="counts/all">كل عمليات الجرد</button></div>';
+  return modPage('جرد ' + (cn.count_no || ''), h);
 };
 function cntRows() {
   const c = M.cn; const n = normAr(c.q || ''); const open = c.count.status === 'in_progress' && can('counts.operate');
@@ -1444,12 +1450,101 @@ function lineEditor(base, withPrice) {
       (withPrice ? '<div class="muted num" id="lt-' + base + '-' + i + '"></div><div class="small" id="lh-' + base + '-' + i + '"></div>' : '') + '</div>';
   }).join('');
 }
+/* ---------- goods receipts = the purchase-invoice sheet (same layout as the cashier's «فاتورة شراء») ----------
+   One sheet: the invoice data, then a card per item (item, quantity, unit price, discount, extras), a live total and the printed total when the
+   invoice was read from a photo. Saving writes the receipt as a draft, posts it to the ledger and only then marks it posted. */
+const NEWV = '__new__';
+const rcBlank = () => ({ item: '', unitId: '', qty: '', price: '', disc: '', extra: '' });
+const rcIsBlank = L => !L.item && !String(L.qty || '').trim() && !String(L.price || '').trim();
+const pnum = v => parseFloat(normNum(v == null ? '' : v)) || 0;
+const lineTotal = L => pnum(L.qty) * pnum(L.price) - pnum(L.disc) + pnum(L.extra);
+const rcTotal = R => sumBy(R.lines, lineTotal);
+function newRc(pre) {
+  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', newSup: '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], inv: {}, note: '', po: (pre && pre.po) || null,
+    prices: {}, paid: '', payMethod: 'cash', printed: null, err: '', busy: false };
+  if (pre && pre.lines) M.rc.lines = pre.lines;
+  if (!M.rc.lines.length) M.rc.lines.push(rcBlank());
+  if (M.rc.supplier) MOD.chg.supSel({ dataset: { base: 'rc' }, value: M.rc.supplier });
+}
+function rcDueText() {
+  const R = M.rc; const s = R && (M.sups || []).find(x => x.id === R.supplier);
+  if (!s || !R.invDate) return '';
+  const t = num(s.payment_terms_days) || 0;
+  return t > 0 ? 'الاستحقاق بعد ' + t + ' يومًا: ' + addDays(R.invDate, t) : 'الدفع عند الاستلام';
+}
+function rcLinesHtml() {
+  const R = M.rc; const canNew = can('catalog.manage') && !R.po;
+  const opts = L => '<option value="">اختر الصنف…</option>' + S.items.map(it => '<option value="' + esc(it.id) + '"' + (L.item === it.id ? ' selected' : '') + '>' + esc(it.name) + '</option>').join('') +
+    (canNew ? '<option value="' + NEWV + '"' + (L.item === NEWV ? ' selected' : '') + '>＋ صنف جديد…</option>' : '');
+  return R.lines.map((L, i) => {
+    const it = L.item && L.item !== NEWV ? itemById(L.item) : null;
+    const us = it ? entryUnits(it) : []; const u = us.find(x => x.id === L.unitId) || us[0];
+    const b = 'rc.lines.' + i + '.';
+    const fld = (k, lab) => '<div><label class="f" style="margin:0 0 2px;font-size:12px">' + lab + '</label><input class="in" inputmode="decimal" dir="ltr" data-b="' + b + k + '" data-u="lnTotals" value="' + esc(L[k] == null ? '' : L[k]) + '"></div>';
+    return '<div class="panel" data-ln="' + i + '">' +
+      (L.hint ? '<div class="muted small">' + esc(L.hint) + '</div>' : (it && L.src && normAr(L.src) !== normAr(it.name) ? '<div class="muted small">في الفاتورة: ' + esc(L.src) + '</div>' : '')) +
+      '<div class="row"><select class="in grow" data-b="' + b + 'item" data-ch="rcItem" data-i="' + i + '"' + (L.poLine ? ' disabled' : '') + ' aria-label="الصنف">' + opts(L) + '</select>' +
+      '<button class="ic" style="min-width:40px;min-height:40px" data-act="rcDelLine" data-i="' + i + '" aria-label="حذف السطر">✕</button></div>' +
+      (L.item === NEWV ? '<div class="row" style="margin-top:6px"><input class="in" style="flex:2;min-width:0" data-b="' + b + 'newName" placeholder="اسم الصنف الجديد" value="' + esc(L.newName || '') + '"><select class="in" style="flex:1;min-width:0" data-b="' + b + 'newUnit" aria-label="الوحدة">' +
+        '<option value="">الوحدة…</option>' + S.units.map(un => '<option value="' + esc(un.id) + '"' + (L.newUnit === un.id ? ' selected' : '') + '>' + esc(un.name_ar) + '</option>').join('') + '</select></div>' : '') +
+      (us.length ? '<div class="chips" style="margin-top:6px">' + us.map(x => '<button class="pill' + (u && x.id === u.id ? ' on' : '') + '" style="min-height:40px" data-act="lnUnit" data-base="rc" data-i="' + i + '" data-u="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '</div>' : '') +
+      (L.check ? '<div class="warn">' + esc(L.unitNote || 'راجع الوحدة.') + ' <button class="btn sm out" data-act="lnOk" data-i="' + i + '">الوحدة صحيحة</button></div>' : '') +
+      '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">' + fld('qty', 'الكمية') + fld('price', 'سعر ' + (u ? u.name : 'الوحدة')) + fld('disc', 'خصم') + fld('extra', 'مصاريف') + '</div>' +
+      '<div class="muted num" id="lt-rc-' + i + '"></div><div class="small" id="lh-rc-' + i + '"></div>' +
+      (L.note ? '<div class="warn">' + esc(L.note) + '</div>' : '') + '</div>';
+  }).join('');
+}
+function rcInfoHtml(R) {
+  const I = R.inv || {}; let h = '';
+  if (I.done) h += '<div class="panel"><b>قُرئت هذه الفاتورة من صورة أو PDF.</b> راجع كل رقم قبل الحفظ، فلم يُحفظ شيء بعد.<div class="muted">قُرئ ' + I.n + ' سطرًا.</div></div>';
+  (I.warn || []).forEach(w => { h += '<div class="warn">' + esc(w) + '</div>'; });
+  if (I.att) h += '<div class="muted" style="margin-bottom:8px">📎 ملف الفاتورة محفوظ مع هذا الاستلام: <bdi>' + esc(I.att.name) + '</bdi></div>';
+  if (I.err) {
+    h += '<div class="err">' + esc(I.err) + '</div>';
+    if (I.setup) h += '<button class="btn sm out" data-act="invSetupGo">كيف أفعّل قراءة الفاتورة؟</button> ';
+    if (I.file && I.read && I.file.size) h += '<button class="btn sm out" data-act="invRetry">إعادة المحاولة</button>';
+  }
+  return h;
+}
+function rcHtml() {
+  const R = M.rc; const sups = activeSups().concat((M.sups || []).filter(s => !s.is_active && s.id === R.supplier));
+  let h = '<h3>' + (R.po ? 'استلام على طلب' : 'فاتورة شراء جديدة') + '</h3><div class="muted small" style="margin-bottom:10px">سطر لكل صنف — الإجمالي = الكمية × السعر − الخصم + المصاريف</div>';
+  if (R.inv && R.inv.busy) return rcBusyHtml(R);
+  h += rcInfoHtml(R);
+  h += '<div class="row"><div class="grow"><label class="f">رقم الفاتورة</label><input class="in" data-b="rc.invoice" dir="ltr" value="' + esc(R.invoice) + '"></div>' +
+    '<div class="grow"><label class="f">تاريخ الفاتورة</label><input class="in" type="date" data-b="rc.invDate" data-u="rcDue" dir="ltr" value="' + esc(R.invDate) + '"></div></div>';
+  h += '<label class="f">المورد</label><select class="in" data-b="rc.supplier" data-ch="supSel" data-base="rc"' + (R.po ? ' disabled' : '') + '><option value="">اختر المورد</option>' +
+    sups.map(s => '<option value="' + esc(s.id) + '"' + (R.supplier === s.id ? ' selected' : '') + '>' + esc(s.name_ar) + '</option>').join('') +
+    (can('purchasing.manage') && !R.po ? '<option value="' + NEWV + '"' + (R.supplier === NEWV ? ' selected' : '') + '>＋ مورد جديد…</option>' : '') + '</select>' +
+    '<div id="rcNewSup" style="display:' + (R.supplier === NEWV ? 'block' : 'none') + ';margin-top:6px"><input class="in" data-b="rc.newSup" placeholder="اسم المورد الجديد" value="' + esc(R.newSup) + '"></div>' +
+    '<div class="muted small" id="rcdue">' + esc(rcDueText()) + '</div>';
+  if (S.whs.length !== 1) h += '<label class="f">المخزن</label>' + selectHtml('rc.wh', R.wh, S.whs, 'اختر المخزن');
+  if (can('payables.manage') && !R.po) h += '<div class="row"><div class="grow"><label class="f">المدفوع عند الاستلام</label><input class="in" inputmode="decimal" dir="ltr" data-b="rc.paid" data-u="lnTotals" value="' + esc(R.paid) + '"></div>' +
+    '<div class="grow"><label class="f">طريقة الدفع</label><select class="in" data-b="rc.payMethod">' + Object.keys(PAY_METHOD).map(k => '<option value="' + k + '"' + (R.payMethod === k ? ' selected' : '') + '>' + PAY_METHOD[k] + '</option>').join('') + '</select></div></div>';
+  h += '<label class="f">ملاحظات</label><input class="in" data-b="rc.note" value="' + esc(R.note) + '">';
+  h += unmBlock(R);
+  h += '<div class="sec"><span>الأصناف</span></div><div id="rcLines">' + rcLinesHtml() + '</div><button class="btn sm out" data-act="rcAddLine" id="rcAdd">+ إضافة صنف</button>';
+  h += '<div class="panel ink" style="margin-top:12px" id="rcTot"></div>';
+  if (!R.po) h += '<button class="btn sm out" data-act="rcScan" style="margin-top:8px">📷 قراءة من صورة أو PDF</button>';
+  h += '<label class="btn sm out" style="display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:8px">' + (R.inv && R.inv.att ? 'تغيير الملف المرفق' : '📎 إرفاق ملف الفاتورة فقط، بدون قراءة') + '<input type="file" accept="image/*,application/pdf" id="invatt" style="display:none"></label>';
+  h += '<div class="err" id="rcerr">' + esc(R.err) + '</div>';
+  h += '<div class="bf"><button class="btn" data-act="rcSave" id="rcbtn">' + (R.po ? 'حفظ وترحيل' : 'حفظ الفاتورة') + '</button><button class="btn out" data-act="rcClose">إلغاء</button></div>';
+  return h;
+}
+function rcSheet() {
+  if (!M.rc) return;
+  const old = $('#layer .sheet'); const st = old ? old.scrollTop : 0;
+  sheet(rcHtml()); const sc = $('#layer .scrim'); if (sc) sc.removeAttribute('data-act'); const n = $('#layer .sheet'); if (n) n.scrollTop = st;
+  MOD.upd.lnTotals();
+}
+function rcLinesRedraw() { const el = $('#rcLines'); if (el && M.rc) el.innerHTML = rcLinesHtml(); MOD.upd.lnTotals(); }
+MOD.upd.rcDue = () => { const el = $('#rcdue'); if (el) el.textContent = rcDueText(); };
 MOD.upd.lnTotals = () => {
   ['rc', 'po'].forEach(base => {
     const B = M[base]; if (!B || !B.lines) return; let tot = 0;
     B.lines.forEach((L, i) => {
-      const qn = parseFloat(normNum(L.qty)) || 0, pr = parseFloat(normNum(L.price)); const t = qn * (pr || 0); tot += t;
-      const el = $('#lt-' + base + '-' + i); if (el) el.textContent = t ? 'المجموع: ' + money(t) : '';
+      const pr = parseFloat(normNum(L.price)); const t = lineTotal(L); tot += t;
+      const el = $('#lt-' + base + '-' + i); if (el) el.textContent = t ? 'إجمالي السطر: ' + money(t) : '';
       const hn = $('#lh-' + base + '-' + i); if (hn) {
         const p = B.prices && B.prices[L.item]; hn.textContent = ''; hn.style.color = '';
         if (p && p.unitId === L.unitId && p.price > 0) {
@@ -1460,14 +1555,32 @@ MOD.upd.lnTotals = () => {
       }
     });
     const g = $('#lt-total-' + base); if (g) g.textContent = money(tot);
+    if (base === 'rc') {
+      const box = $('#rcTot'); if (!box) return;
+      const paid = pnum(B.paid); const pt = B.printed;
+      let h = '<div class="row between"><span>إجمالي الفاتورة</span><b class="num" style="font-size:24px" id="lt-total-rc">' + money(tot) + '</b></div>';
+      if (paid > 0) h += '<div class="row between"><span class="sub">المدفوع عند الاستلام</span><b class="num">' + money(paid) + '</b></div><div class="row between"><span class="sub">المتبقي على المورد</span><b class="num">' + money(tot - paid) + '</b></div>';
+      if (pt != null) h += Math.abs(pt - tot) > Math.max(0.5, Math.abs(pt) * 0.005) ? '<div class="warn" style="margin-top:8px">⚠ إجمالي الفاتورة المطبوع ' + money(pt) + ' لا يطابق المحسوب ' + money(tot) + ' — راجع الكميات والأسعار.</div>' : '<div class="sub" style="margin-top:8px;color:#9BD39F">✓ يطابق إجمالي الفاتورة المطبوع (' + money(pt) + ')</div>';
+      box.innerHTML = h;
+    }
   });
 };
 MOD.afterRender = () => { MOD.upd.lnTotals(); hydratePhotos(); };
 MOD.chg.supSel = async t => {
   const base = t.dataset.base; const B = M[base]; if (!B) return;
   B.prices = {};
-  if (t.value) { try { const h = await PAPI.history(t.value); const when = {}; h.recs.forEach((x, i) => { when[x.id] = { at: x.received_at, n: i }; }); h.lines.slice().sort((a, b) => when[a.receipt_id].n - when[b.receipt_id].n).forEach(l => { if (!B.prices[l.item_id]) B.prices[l.item_id] = { unitId: l.unit_id, price: num(l.unit_price), at: when[l.receipt_id].at }; }); } catch (e) {} }
+  const nb = $('#rcNewSup'); if (nb && base === 'rc') nb.style.display = t.value === NEWV ? 'block' : 'none';
+  MOD.upd.rcDue();
+  if (t.value && t.value !== NEWV) { try { const h = await PAPI.history(t.value); const when = {}; h.recs.forEach((x, i) => { when[x.id] = { at: x.received_at, n: i }; }); h.lines.slice().sort((a, b) => when[a.receipt_id].n - when[b.receipt_id].n).forEach(l => { if (!B.prices[l.item_id]) B.prices[l.item_id] = { unitId: l.unit_id, price: num(l.unit_price), at: when[l.receipt_id].at }; }); } catch (e) {} }
   MOD.upd.lnTotals();
+};
+MOD.chg.rcItem = t => {
+  const R = M.rc; const L = R.lines[parseInt(t.dataset.i, 10)]; if (!L) return;
+  if (L.item && L.item !== NEWV) {
+    const it = itemById(L.item); const p = R.prices && R.prices[it.id];
+    L.unitId = p ? p.unitId : it.unitId; if (!String(L.price || '').trim() && p) L.price = String(p.price); L.check = false; L.unitNote = ''; L.note = '';
+  } else L.unitId = '';
+  rcLinesRedraw();
 };
 Object.assign(MOD.acts, {
   lnPick(el) { pickSheet('اختر الصنف', 'lnAdd', 'data-base="' + el.dataset.base + '"'); },
@@ -1478,7 +1591,11 @@ Object.assign(MOD.acts, {
     closeSheet(); render();
   },
   lnDel(el) { M[el.dataset.base].lines.splice(parseInt(el.dataset.i, 10), 1); render(); },
-  lnUnit(el) { const L = M[el.dataset.base].lines[parseInt(el.dataset.i, 10)]; L.unitId = el.dataset.u; L.check = false; L.unitNote = ''; render(); }
+  lnUnit(el) { const L = M[el.dataset.base].lines[parseInt(el.dataset.i, 10)]; L.unitId = el.dataset.u; L.check = false; L.unitNote = ''; if (el.dataset.base === 'rc') rcLinesRedraw(); else render(); },
+  rcAddLine() { M.rc.lines.push(rcBlank()); rcLinesRedraw(); },
+  rcDelLine(el) { M.rc.lines.splice(parseInt(el.dataset.i, 10), 1); if (!M.rc.lines.length) M.rc.lines.push(rcBlank()); rcLinesRedraw(); },
+  rcNew() { if (!can('stock.receive')) return; newRc(null); rcSheet(); },
+  rcClose() { M.rc = null; closeSheet(); }
 });
 function unitFactor(it, unitId) { const u = entryUnits(it).find(x => x.id === unitId); return u ? u.f : 1; }
 function linesValidate(B, withPrice) {
@@ -1492,43 +1609,40 @@ function linesValidate(B, withPrice) {
 }
 const linesTotal = B => sumBy(B.lines, L => (parseFloat(normNum(L.qty)) || 0) * (parseFloat(normNum(L.price)) || 0));
 
-/* ---------- goods receipts ---------- */
-function newRc(pre) {
-  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], unm: [], inv: {}, note: '', po: (pre && pre.po) || null, prices: {}, err: '', busy: false };
-  if (pre && pre.lines) M.rc.lines = pre.lines;
-  if (M.rc.supplier) MOD.chg.supSel({ dataset: { base: 'rc' }, value: M.rc.supplier });
-}
+/* the old address of the invoice screen keeps working: it opens the sheet over the invoices tab */
 MOD.routes.receive = r => {
-  if (!can('stock.receive')) return modPage('استلام من مورد', '<div class="center">لا تملك صلاحية الاستلام.</div>', 'receipts');
+  if (!can('stock.receive')) return modPage('استلام من مورد', '<div class="center">لا تملك صلاحية الاستلام.</div>');
   let pre = null;
   if (r.a === 'po') {
     const e = loadOnce('rpo:' + r.b, async () => { await ensureSuppliers(); return PAPI.order(r.b); });
-    if (!e) return modPage('استلام على طلب', loadingHtml, 'orders');
-    if (e.err) return modPage('استلام على طلب', errHtml(e.err), 'orders');
-    if (!M.rc || M.rc.po !== r.b) {
-      const { po, lines, got } = e.data;
-      const L = lines.map(l => { const rem = (num(l.qty_base) - (got[l.id] || 0)) / num(l.unit_factor); return rem > 0.00005 ? { item: l.item_id, unitId: l.unit_id, qty: String(Math.round(rem * 10000) / 10000), price: String(num(l.unit_price)), poLine: l.id } : null; }).filter(Boolean);
-      newRc({ supplier: po.supplier_id, po: po.id, lines: L });
-    }
-  } else if (!M.rc) { newRc(M.pre); M.pre = null; }
-  const R = M.rc; let h = invBox(R);
-  h += '<label class="f">المورد</label><select class="in" data-b="rc.supplier" data-ch="supSel" data-base="rc"' + (R.po ? ' disabled' : '') + '><option value="">اختر المورد</option>' + activeSups().concat((M.sups || []).filter(s => !s.is_active && s.id === R.supplier)).map(s => '<option value="' + esc(s.id) + '"' + (R.supplier === s.id ? ' selected' : '') + '>' + esc(s.name_ar) + '</option>').join('') + '</select>';
-  h += '<div class="row"><div class="grow"><label class="f">رقم الفاتورة</label><input class="in" data-b="rc.invoice" dir="ltr" value="' + esc(R.invoice) + '"></div><div class="grow"><label class="f">تاريخ الفاتورة</label><input class="in" type="date" data-b="rc.invDate" dir="ltr" value="' + esc(R.invDate) + '"></div></div>';
-  h += '<label class="f">المخزن</label>' + selectHtml('rc.wh', R.wh, S.whs, 'اختر المخزن');
-  h += '<div class="sec"><span>الأصناف</span><a data-act="lnPick" data-base="rc">+ إضافة صنف</a></div>' + lineEditor('rc', true) + unmBlock(R);
-  h += '<div class="panel ink"><div class="row between"><span>إجمالي الفاتورة</span><b class="num" style="font-size:24px" id="lt-total-rc">' + money(linesTotal(R)) + '</b></div></div>';
-  h += '<label class="f">ملاحظة (اختياري)</label><textarea class="in" data-b="rc.note">' + esc(R.note) + '</textarea>';
-  h += '<div class="err" id="rcerr">' + esc(R.err) + '</div><button class="btn" data-act="rcSave" id="rcbtn">حفظ وترحيل إلى المخزون</button>';
-  return modPage('استلام من مورد', h, 'receipts');
+    if (!e) return modPage('استلام على طلب', loadingHtml);
+    if (e.err) return modPage('استلام على طلب', errHtml(e.err));
+    const { po, lines, got } = e.data;
+    const L = lines.map(l => { const rem = (num(l.qty_base) - (got[l.id] || 0)) / num(l.unit_factor); return rem > 0.00005 ? { item: l.item_id, unitId: l.unit_id, qty: String(Math.round(rem * 10000) / 10000), price: String(num(l.unit_price)), poLine: l.id } : null; }).filter(Boolean);
+    pre = { supplier: po.supplier_id, po: po.id, lines: L };
+  } else if (r.a === 'scan') { M.pre = null; M.rcScanAuto = true; history.replaceState(null, '', '#/receipts'); return render(); }
+  else pre = M.pre;
+  M.pre = null; if (pre || !M.rc) newRc(pre); M.rcAuto = true;
+  history.replaceState(null, '', '#/receipts'); return render();
 };
-MOD.quiet.add('receive');
 function rcValidate() {
   const R = M.rc;
-  if (!R.supplier) return 'اختر المورد.';
+  if (R.supplier === NEWV) { if (!String(R.newSup || '').trim()) return 'اكتب اسم المورد الجديد.'; } else if (!R.supplier) return 'اختر المورد.';
   if (!R.wh) return 'اختر المخزن.';
-  if ((R.unm || []).length) return 'في الفاتورة أصناف لم تُطابَق بعد. اختر الصنف المقابل لها أو تجاهل السطر.';
-  const un = R.lines.find(L => L.check); if (un) { const it = itemById(un.item); return 'راجع وحدة الصنف: ' + (it ? it.name : '') + ' (اضغط الوحدة الصحيحة).'; }
-  return linesValidate(R, true);
+  const ls = R.lines.filter(x => !rcIsBlank(x));
+  if (R.unm && R.unm.length) return 'بعض الأصناف المقروءة لم تُطابَق مع أصنافك. اختر الصنف لها أو تجاهل السطر.';
+  if (!ls.length) return 'أضف صنفًا واحدًا على الأقل.';
+  for (const L of ls) {
+    if (!L.item) return 'اختر الصنف في كل سطر.';
+    const isNew = L.item === NEWV; const it = isNew ? null : itemById(L.item); const nm = isNew ? String(L.newName || '').trim() : (it ? it.name : '');
+    if (isNew) { if (!nm) return 'اكتب اسم الصنف الجديد.'; if (!L.newUnit) return 'اختر وحدة الصنف الجديد: ' + nm; if (!can('catalog.manage')) return 'لا تملك صلاحية إضافة أصناف. اختر صنفًا من القائمة.'; }
+    else if (L.check) return 'راجع وحدة الصنف: ' + nm + ' (اضغط الوحدة الصحيحة).';
+    if (!(parseFloat(normNum(L.qty)) > 0)) return 'أدخل كمية أكبر من صفر للصنف: ' + nm;
+    const raw = normNum(L.price); if (raw === '' || isNaN(parseFloat(raw)) || parseFloat(raw) < 0) return 'أدخل سعر الصنف: ' + nm;
+    if (lineTotal(L) < 0) return 'الخصم أكبر من قيمة السطر: ' + nm;
+  }
+  if (String(R.paid || '').trim() && !(parseFloat(normNum(R.paid)) >= 0)) return 'المدفوع غير صالح.';
+  return null;
 }
 async function postReceipt(rec, dbLines) {
   const t = await API.quickMovementRaw({
@@ -1546,46 +1660,85 @@ async function refreshPoStatus(poId) {
   if (st !== d.po.status) await rest('purchase_orders?id=eq.' + q(poId) + '&' + orgQ(), patchBody({ status: st }));
 }
 MOD.acts.rcSave = async function (el) {
-  const R = M.rc; if (R.busy) return;
+  const R = M.rc; if (!R || R.busy) return;
   const bad = rcValidate(); const e = $('#rcerr');
   if (bad) { R.err = bad; e.textContent = bad; return; }
   R.busy = true; R.err = ''; e.textContent = ''; el.disabled = true; el.textContent = 'جارٍ الحفظ…';
   try {
+    /* a new supplier and new items are created first; the sheet then points at them, so a retry cannot create them twice */
+    let made = false;
+    if (R.supplier === NEWV) { R.supplier = await PAPI.saveSupplier(null, { name: R.newSup, contact: '', phone: '', email: '', address: '', notes: '', terms: '', lead: '' }); R.newSup = ''; M.sups = await PAPI.suppliers(); made = true; }
+    R.lines = R.lines.filter(x => !rcIsBlank(x));
+    for (const L of R.lines) if (L.item === NEWV) { L.item = await API.createItem(S.ctx.orgId, { name: L.newName, unitId: L.newUnit, code: '', catId: '' }); L.unitId = L.newUnit; L.newName = ''; L.newUnit = ''; made = true; }
+    if (made) await refresh(true);
     if (!R.no) R.no = await rpc('next_doc_no', { p_org: S.ctx.orgId, p_prefix: 'GRN' });
     const rec = { id: R.rid, organization_id: S.ctx.orgId, branch_id: S.ctx.branchId, warehouse_id: R.wh, supplier_id: R.supplier, po_id: R.po || null, receipt_no: R.no,
       invoice_no: R.invoice.trim() || null, invoice_date: R.invDate || null, status: 'draft', notes: R.note.trim() || null, created_by: S.session.user.id };
     if (R.inv && R.inv.jobId) rec.import_job_id = R.inv.jobId;
     await rest('goods_receipts?on_conflict=id', postBody(rec, 'resolution=merge-duplicates,return=minimal'));
-    const db = R.lines.map((L, i) => { const it = itemById(L.item); return { organization_id: S.ctx.orgId, receipt_id: R.rid, line_no: i + 1, po_line_id: L.poLine || null, item_id: L.item, received_qty: parseFloat(normNum(L.qty)), unit_id: L.unitId, unit_factor: unitFactor(it, L.unitId), unit_price: parseFloat(normNum(L.price)) }; });
+    /* discount and extras are part of what the goods cost: the stored unit price is the line total divided by the quantity */
+    const db = R.lines.map((L, i) => { const it = itemById(L.item); const qn = parseFloat(normNum(L.qty)); const uid = L.unitId || (it && it.unitId);
+      return { organization_id: S.ctx.orgId, receipt_id: R.rid, line_no: i + 1, po_line_id: L.poLine || null, item_id: L.item, received_qty: qn, unit_id: uid, unit_factor: unitFactor(it, uid), unit_price: Math.round(lineTotal(L) / qn * 10000) / 10000 }; });
     await rest('goods_receipt_lines?on_conflict=receipt_id,line_no', postBody(db, 'resolution=merge-duplicates,return=minimal'));
     const st = await postReceipt(rec, db);
     if (st === 'posted') await invCommit(rec.id, rec.import_job_id, rec.supplier_id);
     if (R.po) { try { await refreshPoStatus(R.po); } catch (x) {} }
-    M.rc = null; dropCache(); M.sups = M.sups;
-    toast(st === 'posted' ? 'رُحِّلت الفاتورة وزاد المخزون.' : 'أُرسلت الحركة وبانتظار الاعتماد. الفاتورة محفوظة كمسودة.');
-    await refresh(true); go('receipts');
+    let payNote = '';
+    const paid = pnum(R.paid);
+    if (st === 'posted' && paid > 0 && can('payables.manage')) {
+      try { await PYAPI.pay({ supplier_id: R.supplier, receipt_id: R.rid, paid_on: R.invDate || today(), amount: Math.round(paid * 1000) / 1000, method: R.payMethod || 'cash', notes: 'مدفوع عند الاستلام', created_by: S.session.user.id }); }
+      catch (x) { payNote = ' تعذّر تسجيل الدفعة: ' + errText(x); }
+    }
+    M.rc = null; closeSheet(); dropCache();
+    toast((st === 'posted' ? 'رُحِّلت الفاتورة وزاد المخزون.' : 'أُرسلت الحركة وبانتظار الاعتماد. الفاتورة محفوظة كمسودة.') + payNote);
+    await refresh(true); render();
   } catch (x) {
-    R.busy = false; el.disabled = false; el.textContent = 'حفظ وترحيل إلى المخزون';
+    R.busy = false; const b = $('#rcbtn'); if (b) { b.disabled = false; b.textContent = R.po ? 'حفظ وترحيل' : 'حفظ الفاتورة'; }
     R.err = x.code === '23505' ? 'رقم الفاتورة مسجّل مسبقًا لهذا المورد.' : errText(x);
     if (x.conn) R.err += ' الفاتورة لم تُرحَّل. أعد المحاولة عند عودة الاتصال، ولن تتكرر.';
-    e.textContent = R.err;
+    const ee = $('#rcerr'); if (ee) ee.textContent = R.err;
+    rcLinesRedraw();
   }
 };
+
+/* the invoices tab: buttons, the two figures, the filter, then the list */
+async function rcPayInfo(recs) {
+  try {
+    const ids = recs.filter(r => r.status === 'posted').map(r => r.id); const sids = Array.from(new Set(recs.map(r => r.supplier_id)));
+    const [pays, bal] = await Promise.all([ids.length ? rest('supplier_payments?select=receipt_id,amount&' + orgQ() + '&receipt_id=in.(' + idList(ids) + ')') : [], can('payables.view') ? PYAPI.balances() : []]);
+    return { pays, owed: sumBy(bal, r => Math.max(0, num(r.balance))), sids };
+  } catch (e) { return null; }
+}
 MOD.routes.receipts = () => {
-  const e = loadOnce('rcs', async () => { await ensureSuppliers(); return PAPI.receiptsList(); });
-  if (!e) return modPage('فواتير الاستلام', loadingHtml);
-  if (e.err) return modPage('فواتير الاستلام', errHtml(e.err));
-  const { recs, lines, atts } = e.data;
-  let h = can('stock.receive') ? '<button class="btn" data-go="receive">+ استلام جديد</button>' : '';
-  h += '<div style="margin-top:12px">' + (recs.length ? recs.map(x => {
-    const tot = sumBy(lines.filter(l => l.receipt_id === x.id), l => num(l.line_total));
-    return '<div class="panel"><div class="row between"><b>' + esc(supName(x.supplier_id) || '—') + '</b><span class="tag">' + esc(RC_ST[x.status] || x.status) + '</span></div>' +
-      '<div class="muted"><span class="num">' + esc(x.invoice_no || x.receipt_no || '—') + '</span> · <span class="num">' + esc(fmtD(x.invoice_date || x.received_at)) + '</span> · ' + esc(whName(x.warehouse_id)) + '</div>' +
-      '<div class="row between" style="margin-top:6px"><b class="num">' + money(tot) + ' د.ل</b><span><button class="btn sm out" data-act="rcView" data-id="' + esc(x.id) + '">عرض</button>' + (invFileOf(x, atts) ? ' <button class="btn sm out" data-act="rcFile" data-id="' + esc(x.id) + '">📎 الفاتورة</button>' : '') + '</span></div>' +
+  if (M.rcAuto && M.rc) { M.rcAuto = false; setTimeout(rcSheet, 0); }
+  if (M.rcScanAuto) { M.rcScanAuto = false; setTimeout(() => MOD.acts.rcScan(), 0); }
+  const e = loadOnce('rcs', async () => { await ensureSuppliers(); const d = await PAPI.receiptsList(); d.pi = await rcPayInfo(d.recs); return d; });
+  if (!e) return modPage('الفواتير', loadingHtml);
+  if (e.err) return modPage('الفواتير', errHtml(e.err));
+  const { recs, lines, atts, pi } = e.data;
+  const tot = id => sumBy(lines.filter(l => l.receipt_id === id), l => num(l.line_total));
+  const paidTo = {}; if (pi) pi.pays.forEach(p => { paidTo[p.receipt_id] = (paidTo[p.receipt_id] || 0) + num(p.amount); });
+  const st = x => { if (!pi || x.status !== 'posted') return null; const s = (M.sups || []).find(y => y.id === x.supplier_id); const left = Math.round((tot(x.id) - (paidTo[x.id] || 0)) * 1000) / 1000;
+    return { left, st: invState(left, invDue(x, s ? num(s.payment_terms_days) || 0 : 0)) }; };
+  const filt = pi ? (M.rcf || 'open') : 'all';
+  const list = recs.filter(x => { if (filt === 'all') return true; const s = st(x); return x.status === 'draft' || (s && s.left > 0.0005); });
+  const unpaid = pi ? recs.filter(x => { const s = st(x); return s && s.left > 0.0005; }).length : 0;
+  let h = '<div class="row" style="flex-wrap:wrap">' + (can('stock.receive') ? '<button class="btn" style="flex:1 1 140px" data-act="rcNew">+ فاتورة شراء</button><button class="btn out" style="flex:1 1 140px" data-act="rcScan" id="rcScanBtn">📷 من صورة أو PDF</button>' : '') +
+    (can('payables.manage') ? '<button class="btn out" style="flex:1 1 140px" data-act="pyAny">+ سداد مورد</button>' : '') + '</div>';
+  if (pi && can('payables.view')) h += '<div class="row" style="margin-top:10px"><div class="panel grow"><div class="muted">مستحق للموردين</div><b class="num" style="font-size:20px' + (pi.owed > 0.0005 ? ';color:var(--err)' : '') + '">' + money(pi.owed) + '</b></div>' +
+    '<div class="panel grow"><div class="muted">فواتير غير مسددة</div><b class="num" style="font-size:20px">' + unpaid + '</b></div></div>';
+  if (pi) h += '<div class="chips" style="margin-top:6px"><button class="pill' + (filt === 'open' ? ' on' : '') + '" data-act="rcFilter" data-v="open">غير المسددة</button><button class="pill' + (filt === 'all' ? ' on' : '') + '" data-act="rcFilter" data-v="all">كل الفواتير</button></div>';
+  h += '<div style="margin-top:12px">' + (list.length ? list.map(x => {
+    const s = st(x); const n = lines.filter(l => l.receipt_id === x.id).length;
+    const tag = s ? '<span class="tag"' + (s.st === 'late' ? ' style="color:var(--err);border-color:var(--err)"' : (s.st === 'paid' ? ' style="color:#2E7D32;border-color:#2E7D32"' : '')) + '>' + INV_ST[s.st] + (s.left > 0.0005 ? ' ' + money(s.left) : '') + '</span>' : '<span class="tag">' + esc(RC_ST[x.status] || x.status) + '</span>';
+    return '<div class="panel"><button class="card" style="margin:0;border:0;padding:0;background:none;width:100%;text-align:start" data-act="rcView" data-id="' + esc(x.id) + '"><div class="row between"><b>' + esc(x.invoice_no || x.receipt_no || '—') + ' — ' + esc(supName(x.supplier_id) || '—') + '</b><b class="num">' + money(tot(x.id)) + ' د.ل</b></div>' +
+      '<div class="muted"><span class="num">' + esc(fmtD(x.invoice_date || x.received_at)) + '</span> · ' + n + ' صنف · ' + esc(whName(x.warehouse_id)) + '</div></button>' +
+      '<div class="row between" style="margin-top:6px">' + tag + (invFileOf(x, atts) ? '<button class="btn sm out" data-act="rcFile" data-id="' + esc(x.id) + '">📎 الفاتورة</button>' : '') + '</div>' +
       (x.status === 'draft' && can('stock.receive') ? '<div class="warn">الفاتورة لم تُرحَّل إلى المخزون بعد.</div><div class="row"><button class="btn sm" data-act="rcRetry" data-id="' + esc(x.id) + '">ترحيل</button><button class="btn sm danger" data-act="rcCancel" data-id="' + esc(x.id) + '">إلغاء</button></div>' : '') + '</div>';
-  }).join('') : '<div class="center">لا توجد فواتير استلام بعد.</div>') + '</div>';
-  return modPage('فواتير الاستلام', h);
+  }).join('') : '<div class="center">' + (filt === 'open' ? 'لا فواتير غير مسددة ✓' : 'لا توجد فواتير بعد.<br>اضغط «فاتورة شراء» لتسجيل أول فاتورة.') + '</div>') + '</div>';
+  return modPage('الفواتير', h);
 };
+MOD.acts.rcFilter = el => { M.rcf = el.dataset.v; render(); };
 Object.assign(MOD.acts, {
   async rcView(el) {
     try {
@@ -2095,10 +2248,26 @@ function invUniq(name, list, get) {
 }
 const invRound = v => Math.round(v * 10000) / 10000;
 
+/* the unit among all the units of the store that the invoice's unit word points to */
+function invUnitId(raw) {
+  const n = invNorm(raw); if (!n) return '';
+  const u = S.units.find(x => invNorm(x.name_ar) === n) || S.units.find(x => { const code = String(x.code || '').toLowerCase(); return code && ((INV_ALIAS[code] || []).includes(n) || invNorm(code) === n); });
+  return u ? u.id : '';
+}
+/* an invoice line with no item in the store: a line for a new item, name and unit as written on the invoice */
+function invNewLine(row) {
+  const L = { item: NEWV, unitId: '', newName: row.desc, newUnit: invUnitId(row.unitRaw), qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', src: row.desc, fromInv: true, raw: row };
+  const notes = ['صنف جديد: ' + (row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '».' : 'اختر وحدته.')];
+  if (!(row.qty > 0)) notes.push('الكمية غير واضحة.');
+  if (row.price == null || !(row.price >= 0)) notes.push('السعر غير واضح.');
+  L.hint = notes.join(' ');
+  return L;
+}
+
 /* one invoice line -> one receipt line for a chosen item */
 function invLine(row, it) {
   const u = invUnit(it, row.unitRaw);
-  const L = { item: it.id, unitId: u ? u.id : it.unitId, qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', check: !u, unitNote: '', note: '', src: row.desc, fromInv: true, raw: row };
+  const L = { item: it.id, unitId: u ? u.id : it.unitId, qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', check: !u, unitNote: '', note: '', src: row.desc, fromInv: true, raw: row };
   if (!u) L.unitNote = row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '» ليست من وحدات هذا الصنف. اضغط الوحدة الصحيحة.' : 'لم تُذكر وحدة في الفاتورة. اضغط الوحدة الصحيحة.';
   const notes = [];
   if (!(row.qty > 0)) notes.push('الكمية غير واضحة.');
@@ -2126,19 +2295,23 @@ function invApply(R, inv, cat, sups) {
   } else if (inv.supplier_name && !R.supplier) warn.push('المورد في الفاتورة «' + inv.supplier_name + '» غير موجود في قائمة الموردين. اختره من القائمة، أو أضفه من قسم الموردين أولًا.');
   if (inv.invoice_no && !R.invoice) R.invoice = String(inv.invoice_no).trim();
   if (inv.invoice_date && /^\d{4}-\d{2}-\d{2}$/.test(inv.invoice_date) && inv.invoice_date <= today()) R.invDate = inv.invoice_date;
-  const lines = [], unm = [];
+  const lines = [], unm = [], fresh = [];
+  const canNew = can('catalog.manage');
   (inv.lines || []).forEach(l => {
     const row = invRow(l); if (!row.desc) return;
     const it = Number.isInteger(l.item_no) ? cat[l.item_no - 1] : null;
-    if (it) lines.push(invLine(row, it)); else unm.push(Object.assign({ id: uuid() }, row));
+    if (it) lines.push(invLine(row, it));
+    else if (canNew) fresh.push(invNewLine(row));
+    else unm.push(Object.assign({ id: uuid() }, row));
   });
-  R.lines = R.lines.filter(x => !x.fromInv).concat(lines);
+  R.lines = R.lines.filter(x => !x.fromInv && !rcIsBlank(x)).concat(lines, fresh);
+  if (!R.lines.length) R.lines.push(rcBlank());
   R.unm = unm;
-  const sum = sumBy(lines.concat(unm.map(u => ({ qty: u.qty, price: u.price }))), x => (parseFloat(normNum(x.qty)) || 0) * (parseFloat(normNum(x.price)) || 0));
   const tot = inv.total == null ? NaN : Number(inv.total);
-  if (tot > 0 && Math.abs(sum - tot) / tot > 0.01) warn.push('مجموع الأصناف (' + money(sum) + ') لا يطابق إجمالي الفاتورة (' + money(tot) + '). قد يكون هناك خصم أو ضريبة أو سطر ناقص أو خطأ في القراءة.');
+  R.printed = tot > 0 ? tot : null;
+  if (fresh.length) warn.push(fresh.length === 1 ? 'صنف واحد في الفاتورة غير موجود في مخزنك. سيُضاف كصنف جديد عند الحفظ، أو اختر له صنفًا موجودًا.' : fresh.length + ' أصناف في الفاتورة غير موجودة في مخزنك. ستُضاف كأصناف جديدة عند الحفظ، أو اختر لكل سطر صنفًا موجودًا.');
   if (inv.currency && !/lyd|د\.?\s?ل|دينار/i.test(inv.currency)) warn.push('عملة الفاتورة «' + inv.currency + '» وليست الدينار الليبي. تأكد من الأسعار.');
-  return { warn, n: lines.length + unm.length };
+  return { warn, n: lines.length + unm.length + fresh.length };
 }
 
 /* ---------- files and the Edge Function ---------- */
@@ -2177,8 +2350,9 @@ async function invProcess(file, read) {
   const R = M.rc; if (!R || (R.inv && R.inv.busy)) return;
   if (R.po) read = false;
   const I = R.inv = { busy: true, step: 'تجهيز الملف…', err: '', warn: [], file, read, att: null, jobId: null, done: false, n: 0, setup: false };
-  const paint = s => { I.step = s; if (M.rc === R) render(); };
-  render();
+  const alive = () => M.rc === R && R.inv === I;
+  const paint = s => { I.step = s; if (alive()) rcSheet(); };
+  rcSheet();
   let failedJob = null;
   try {
     const isPdf = /pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
@@ -2224,6 +2398,7 @@ async function invProcess(file, read) {
         const d = await invFn({ org_id: S.ctx.orgId, mime, data: await invB64(blob), items: cat.map((it, i) => ({ n: i + 1, name: it.name, unit: it.unit })), suppliers: sups.map((s, i) => ({ n: i + 1, name: s.name_ar })) });
         inv = d.invoice; failedJob = null;
       }
+      if (!alive()) return;
       if (inv.is_invoice === false) {
         if (haveJob) { try { await rest('import_jobs?id=eq.' + q(jobId) + '&' + orgQ(), patchBody({ status: 'rejected', extracted: inv, error_message: 'not an invoice' })); } catch (e) {} }
         throw new Error('هذا الملف لا يبدو فاتورة مورد. صوّر الفاتورة من جديد.');
@@ -2242,12 +2417,13 @@ async function invProcess(file, read) {
       if (R.supplier) { try { await MOD.chg.supSel({ dataset: { base: 'rc' }, value: R.supplier }); } catch (e) {} }
     } else I.done = false;
     I.busy = false;
-    if (M.rc === R) render();
+    if (alive()) rcSheet();
     toast(read ? 'قُرئت الفاتورة. راجع الأصناف والأسعار قبل الحفظ.' : (I.att ? 'أُرفق ملف الفاتورة.' : 'لم يُحفظ الملف.'));
   } catch (e) {
     if (failedJob) { try { await rest('import_jobs?id=eq.' + q(failedJob) + '&' + orgQ(), patchBody({ status: 'failed', error_message: String(e && e.message || e).slice(0, 300) })); } catch (x) {} }
+    if (!alive()) return;
     I.busy = false; I.err = (e && e.message) || 'تعذّرت قراءة الفاتورة.'; I.setup = !!(e && INV_SETUP_CODES.includes(e.code));
-    if (M.rc === R) render();
+    rcSheet();
   }
 }
 
@@ -2267,23 +2443,29 @@ async function invAtts(recs) {
 }
 const invFileOf = (rec, atts) => (atts || []).find(a => a.entity_id === rec.id || (rec.import_job_id && a.entity_id === rec.import_job_id)) || null;
 
-/* ---------- the box on the receipt screen ---------- */
-function invBox(R) {
-  const I = R.inv || {};
-  let h = '<div class="panel"><b>فاتورة المورد (صورة أو PDF)</b>';
-  if (I.busy) return h + '<div class="muted" style="margin-top:8px">' + esc(I.step || 'جارٍ العمل…') + '</div></div>';
-  const lab = (id, txt, cls) => '<label class="btn ' + cls + '" style="display:flex;align-items:center;justify-content:center;cursor:pointer;margin-top:8px">' + txt + '<input type="file" accept="image/*,application/pdf" id="' + id + '" style="display:none"></label>';
-  if (!R.po) h += '<div class="muted" style="margin:6px 0 2px">صوّر الفاتورة أو اختر ملف PDF، فتُقرأ الأصناف والأسعار وتراجعها قبل الحفظ.</div>' + lab('invfile', I.done ? 'قراءة فاتورة أخرى' : 'تصوير الفاتورة أو رفع PDF', I.done ? 'sm out' : '');
-  h += lab('invatt', I.att ? 'تغيير الملف المرفق' : 'إرفاق الملف فقط، بدون قراءة', 'sm out');
-  if (I.att) h += '<div class="muted" style="margin-top:8px">📎 ملف الفاتورة محفوظ مع هذا الاستلام: <bdi>' + esc(I.att.name) + '</bdi></div>';
-  if (I.done) h += '<div class="muted" style="margin-top:8px">قُرئ ' + I.n + ' سطرًا. راجع كل صنف وكميته وسعره قبل الحفظ.</div>';
-  (I.warn || []).forEach(w => { h += '<div class="warn">' + esc(w) + '</div>'; });
-  if (I.err) {
-    h += '<div class="err">' + esc(I.err) + '</div>';
-    if (I.setup) h += '<button class="btn sm out" data-go="invsetup">كيف أفعّل قراءة الفاتورة؟</button> ';
-    if (I.file && I.read && I.file.size) h += '<button class="btn sm out" data-act="invRetry">إعادة المحاولة</button>';
-  }
-  return h + '</div>';
+/* ---------- the pick screen and the waiting screen (the cashier's «من صورة أو PDF») ---------- */
+function invCheckFile(f) {
+  const isPdf = /pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+  if (!isPdf && !/^image\//i.test(f.type || '')) return 'اختر صورة أو ملف PDF.';
+  if (f.size > INV_MAX_FILE) return 'الملف كبير جدًا.';
+  if (isPdf && f.size > INV_MAX_PDF) return 'ملف PDF أكبر من 9 ميغابايت. اختر ملفًا أصغر أو صوّر الفاتورة.';
+  return '';
+}
+function scanSheet() {
+  const F = M.scan || (M.scan = { file: null, url: '', err: '' });
+  const isImg = F.file && /^image\//i.test(F.file.type || '');
+  const lab = (id, txt, cls, cam) => '<label class="btn ' + cls + '" style="display:flex;align-items:center;justify-content:center;cursor:pointer;flex:1;min-width:130px">' + txt + '<input type="file" accept="' + (cam ? 'image/*' : 'image/*,application/pdf') + '"' + (cam ? ' capture="environment"' : '') + ' id="' + id + '" style="display:none"></label>';
+  sheet('<h3>فاتورة من صورة أو PDF</h3><div class="muted small">صوّر الفاتورة أو اختر ملفًا. تُقرأ الأصناف والأسعار ثم تراجعها قبل الحفظ، ولا يُحفظ شيء قبل مراجعتك.</div>' +
+    '<div class="row" style="margin:12px 0;flex-wrap:wrap">' + lab('invcam', '📷 تصوير', '', true) + lab('invfile', '🖼 اختيار ملف', 'out', false) + '</div>' +
+    (F.file ? '<div class="panel" style="display:flex;gap:10px;align-items:center">' + (isImg && F.url ? '<img alt="" src="' + esc(F.url) + '" style="width:64px;height:64px;object-fit:cover;border:1px solid var(--line)">' : '<span style="font-size:30px">📄</span>') +
+      '<div class="grow"><b><bdi>' + esc(F.file.name || 'فاتورة') + '</bdi></b><div class="muted small">' + Math.max(1, Math.round(F.file.size / 1024)) + ' ك.ب</div></div></div>' : '') +
+    '<div class="err" id="scanerr">' + esc(F.err || '') + '</div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn" data-act="invGo" id="invgo"' + (F.file ? '' : ' disabled') + '>قراءة الآن</button><button class="btn out" data-act="scanClose">إلغاء</button></div>');
+}
+function rcBusyHtml(R) {
+  const I = R.inv;
+  return '<h3>' + (I.read ? 'جارٍ قراءة الفاتورة' : 'جارٍ حفظ الملف') + '</h3><div class="center" id="invstep">' + esc(I.step || 'جارٍ العمل…') + '</div>' +
+    '<div class="muted small" style="text-align:center">لا تغلق الصفحة. تُراجَع الأرقام بعد القراءة قبل أي حفظ.</div><div class="row" style="margin-top:12px"><button class="btn out" data-act="invStop">إيقاف</button></div>';
 }
 function unmBlock(R) {
   if (!R.unm || !R.unm.length) return '';
@@ -2293,14 +2475,25 @@ function unmBlock(R) {
   }).join('');
 }
 Object.assign(MOD.acts, {
+  rcScan() { if (!can('stock.receive')) return; M.scan = { file: null, url: '', err: '' }; scanSheet(); },
+  scanClose() { if (M.scan && M.scan.url) { try { URL.revokeObjectURL(M.scan.url); } catch (e) {} } M.scan = null; if (M.rc) rcSheet(); else closeSheet(); },
+  invGo() {
+    const F = M.scan; if (!F || !F.file) return;
+    const f = F.file; if (F.url) { try { URL.revokeObjectURL(F.url); } catch (e) {} } M.scan = null;
+    if (!M.rc) newRc(null);
+    invProcess(f, true);
+  },
+  invStop() { const R = M.rc; if (!R) return; const f = R.inv && R.inv.file; R.inv = { busy: false, err: 'أُوقفت القراءة. يمكنك إعادة المحاولة.', warn: [], file: f, read: true, att: null, jobId: null, done: false, n: 0, setup: false }; rcSheet(); },
+  invSetupGo() { closeSheet(); location.hash = '#/invsetup'; },
+  rcBack() { if (M.rc) rcSheet(); else closeSheet(); },
   invRetry() { const I = M.rc && M.rc.inv; if (I && I.file) invProcess(I.file, true); },
-  invMap(el) { const u = (M.rc.unm || []).find(x => x.id === el.dataset.id); if (!u) return; pickSheet('اختر الصنف المقابل لـ «' + u.desc + '»', 'invMapTo', 'data-u="' + esc(u.id) + '"'); },
+  invMap(el) { const u = (M.rc.unm || []).find(x => x.id === el.dataset.id); if (!u) return; pickSheet('اختر الصنف المقابل لـ «' + u.desc + '»', 'invMapTo', 'data-u="' + esc(u.id) + '"'); const sc = $('#layer .scrim'); if (sc) sc.dataset.act = 'rcBack'; },
   invMapTo(el) {
     const R = M.rc; const u = (R.unm || []).find(x => x.id === el.dataset.u); const it = itemById(el.dataset.id); if (!u || !it) return;
-    R.lines.push(invLine(u, it)); R.unm = R.unm.filter(x => x.id !== u.id); closeSheet(); render();
+    R.lines = R.lines.filter(x => !rcIsBlank(x)); R.lines.push(invLine(u, it)); R.unm = R.unm.filter(x => x.id !== u.id); rcSheet();
   },
-  invSkip(el) { M.rc.unm = (M.rc.unm || []).filter(x => x.id !== el.dataset.id); render(); },
-  lnOk(el) { const L = M.rc.lines[parseInt(el.dataset.i, 10)]; if (L) { L.check = false; L.unitNote = ''; } render(); },
+  invSkip(el) { M.rc.unm = (M.rc.unm || []).filter(x => x.id !== el.dataset.id); rcSheet(); },
+  lnOk(el) { const L = M.rc.lines[parseInt(el.dataset.i, 10)]; if (L) { L.check = false; L.unitNote = ''; } rcLinesRedraw(); },
   async rcFile(el) {
     const e = M.cache.rcs && M.cache.rcs.data; const rec = e && e.recs.find(x => x.id === el.dataset.id); const a = rec && invFileOf(rec, e.atts); if (!a) return;
     try {
@@ -2321,7 +2514,7 @@ MOD.routes.invsetup = () => modPage('تفعيل قراءة الفاتورة', '<
   '٢) في <bdi>supabase.com</bdi> افتح مشروعك ← <bdi>Edge Functions</bdi> ← <bdi>Deploy a new function</bdi> ← <bdi>Via Editor</bdi>. سمِّ الدالة <bdi>read-invoice</bdi>، وامسح الكود الموجود، والصق كود الدالة (زر النسخ أدناه) ثم <bdi>Deploy</bdi>.<br><br>' +
   '٣) من إعدادات الدالة أطفئ <bdi>Verify JWT</bdi> (الدالة تتحقق من المستخدم وصلاحيته بنفسها).<br><br>' +
   '٤) من <bdi>Edge Functions</bdi> ← <bdi>Secrets</bdi> أضف سرًّا باسم <bdi>GEMINI_API_KEY</bdi> وقيمته المفتاح من الخطوة الأولى، ثم <bdi>Save</bdi>.<br><br>' +
-  '٥) ارجع إلى شاشة الاستلام وجرّب تصوير فاتورة.<br><br>' +
+  '٥) ارجع إلى «الفواتير» ثم «من صورة أو PDF» وجرّب فاتورة.<br><br>' +
   '<b>إن كانت الدالة مفعّلة من قبل:</b> قراءة ورقة الجرد من صورة (في شاشة الجرد) تحتاج نسخة أحدث من كود الدالة. اضغط «نسخ كود الدالة» أدناه، وافتح الدالة <bdi>read-invoice</bdi> في <bdi>Supabase</bdi>، وامسح الكود القديم والصق الجديد ثم <bdi>Deploy</bdi>. لا يتغير شيء آخر، والمفتاح يبقى كما هو.<br><br>' +
   '<b>بديل مدفوع:</b> يمكن استخدام <bdi>Claude</bdi> بدلًا من <bdi>Gemini</bdi> بإضافة السر <bdi>ANTHROPIC_API_KEY</bdi> من <bdi>platform.claude.com</bdi> (حساب منفصل برصيد مسبق الدفع). وإن وُجد المفتاحان معًا أضف السر <bdi>ZICO_AI_PROVIDER</bdi> بقيمة <bdi>anthropic</bdi> لاختياره.</div>' +
   '<button class="btn" data-act="invCopyFn">نسخ كود الدالة</button></div>' +
@@ -2329,7 +2522,14 @@ MOD.routes.invsetup = () => modPage('تفعيل قراءة الفاتورة', '<
 
 document.addEventListener('change', e => {
   const t = e.target; if (!t || !t.files || !t.files[0]) return;
-  if (t.id === 'invfile' || t.id === 'invatt') { const f = t.files[0]; const read = t.id === 'invfile'; t.value = ''; invProcess(f, read); }
+  const f = t.files[0];
+  if (t.id === 'invfile' || t.id === 'invcam') {
+    t.value = ''; const F = M.scan || (M.scan = { file: null, url: '', err: '' });
+    if (F.url) { try { URL.revokeObjectURL(F.url); } catch (x) {} F.url = ''; }
+    F.err = invCheckFile(f); F.file = F.err ? null : f;
+    if (F.file && /^image\//i.test(f.type || '')) { try { F.url = URL.createObjectURL(f); } catch (x) { F.url = ''; } }
+    scanSheet();
+  } else if (t.id === 'invatt') { t.value = ''; invProcess(f, false); }
 });
 
 /* ====== supplier accounts: what each supplier is owed and what was paid (migration 0013) ======
@@ -2430,6 +2630,29 @@ MOD.routes.payable = r => {
   return modPage(sup.name_ar, h, 'payables');
 };
 
+function pySheet() {
+  const P = M.py; const open = ((M.pyv || {}).sid === P.sid ? M.pyv.invs : []).filter(i => i.left > 0.0005);
+  const sups = (M.sups || []).filter(x => x.is_active || x.id === P.sid);
+  let h = '<h3>تسجيل دفعة لمورد</h3>';
+  if (P.pick) h += '<label class="f">المورد</label><select class="in" data-b="py.sid" data-ch="pySup"><option value="">اختر المورد</option>' + sups.map(x => '<option value="' + esc(x.id) + '"' + (x.id === P.sid ? ' selected' : '') + '>' + esc(x.name_ar) + '</option>').join('') + '</select>';
+  if (!P.sid) { sheet(h + '<div class="err" id="pyerr"></div><div class="row" style="margin-top:10px"><button class="btn out" data-act="closeSheet">إلغاء</button></div>'); return; }
+  h += '<label class="f">الفاتورة</label><select class="in" data-b="py.rid" data-ch="pyInv"><option value="">دفعة على الحساب (غير مربوطة بفاتورة)</option>' +
+    open.map(i => '<option value="' + esc(i.id) + '"' + (i.id === P.rid ? ' selected' : '') + '>' + esc(i.no) + ' · المتبقي ' + esc(money(i.left)) + '</option>').join('') + '</select>' +
+    '<label class="f">المبلغ</label><input class="in" id="pyamt" inputmode="decimal" dir="ltr" data-b="py.amount" value="' + esc(P.amount) + '">' +
+    '<label class="f">طريقة الدفع</label><div class="chips" id="pymeth">' + Object.keys(PAY_METHOD).map(k => '<button class="pill' + (k === P.method ? ' on' : '') + '" data-act="pyMeth" data-m="' + k + '">' + PAY_METHOD[k] + '</button>').join('') + '</div>' +
+    '<label class="f">تاريخ الدفع</label><input class="in" type="date" dir="ltr" data-b="py.date" value="' + esc(P.date) + '">' +
+    '<label class="f">رقم الحوالة أو السند (اختياري)</label><input class="in" dir="ltr" data-b="py.ref" value="' + esc(P.ref) + '">' +
+    '<label class="f">ملاحظات (اختياري)</label><input class="in" data-b="py.notes" value="' + esc(P.notes) + '">' +
+    '<div class="err" id="pyerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="pySave">حفظ الدفعة</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>';
+  sheet(h);
+}
+MOD.chg.pySup = async () => {
+  const P = M.py; P.rid = ''; P.amount = '';
+  if (!P.sid) { M.pyv = null; pySheet(); return; }
+  try { const sup = (M.sups || []).find(x => x.id === P.sid); const d = await PYAPI.account(P.sid); M.pyv = { sid: P.sid, invs: accountModel(d, sup).invs }; }
+  catch (e) { M.pyv = null; toast(missingTable(e) ? 'حسابات الموردين تحتاج تفعيلًا لمرة واحدة.' : errText(e)); }
+  pySheet();
+};
 MOD.chg.pyInv = () => {
   const x = ((M.pyv || {}).invs || []).find(i => i.id === M.py.rid);
   if (x) { M.py.amount = String(x.left); const a = $('#pyamt'); if (a) a.value = M.py.amount; }
@@ -2441,20 +2664,18 @@ Object.assign(MOD.acts, {
   },
   pyNew(el) {
     const rid = el.dataset.rid || ''; const x = ((M.pyv || {}).invs || []).find(i => i.id === rid);
-    M.py = { sid: el.dataset.sid, rid, amount: x ? String(x.left) : '', method: 'cash', date: today(), ref: '', notes: '' };
-    const open = ((M.pyv || {}).invs || []).filter(i => i.left > 0.0005);
-    sheet('<h3>تسجيل دفعة</h3><label class="f">الفاتورة</label><select class="in" data-b="py.rid" data-ch="pyInv"><option value="">دفعة على الحساب (غير مربوطة بفاتورة)</option>' +
-      open.map(i => '<option value="' + esc(i.id) + '"' + (i.id === rid ? ' selected' : '') + '>' + esc(i.no) + ' · المتبقي ' + esc(money(i.left)) + '</option>').join('') + '</select>' +
-      '<label class="f">المبلغ</label><input class="in" id="pyamt" inputmode="decimal" dir="ltr" data-b="py.amount" value="' + esc(M.py.amount) + '">' +
-      '<label class="f">طريقة الدفع</label><div class="chips" id="pymeth">' + Object.keys(PAY_METHOD).map(k => '<button class="pill' + (k === 'cash' ? ' on' : '') + '" data-act="pyMeth" data-m="' + k + '">' + PAY_METHOD[k] + '</button>').join('') + '</div>' +
-      '<label class="f">تاريخ الدفع</label><input class="in" type="date" dir="ltr" data-b="py.date" value="' + esc(M.py.date) + '">' +
-      '<label class="f">رقم الحوالة أو السند (اختياري)</label><input class="in" dir="ltr" data-b="py.ref">' +
-      '<label class="f">ملاحظات (اختياري)</label><input class="in" data-b="py.notes">' +
-      '<div class="err" id="pyerr"></div><div class="row" style="margin-top:10px"><button class="btn" data-act="pySave">حفظ الدفعة</button><button class="btn out" data-act="closeSheet">إلغاء</button></div>');
+    M.py = { sid: el.dataset.sid, rid, amount: x ? String(x.left) : '', method: 'cash', date: today(), ref: '', notes: '', pick: false };
+    pySheet();
+  },
+  /* «+ سداد مورد» from the invoices tab: pick the supplier first, then the invoice (or on account), like the cashier's payment form */
+  async pyAny() {
+    try { await ensureSuppliers(); } catch (e) { toast(errText(e)); return; }
+    M.py = { sid: '', rid: '', amount: '', method: 'cash', date: today(), ref: '', notes: '', pick: true }; M.pyv = null; pySheet();
   },
   pyMeth(el) { M.py.method = el.dataset.m; document.querySelectorAll('#pymeth .pill').forEach(b => b.classList.toggle('on', b === el)); },
   async pySave(el) {
     const err = $('#pyerr'); const P = M.py; const amt = parseFloat(normNum(P.amount));
+    if (!P.sid) { err.textContent = 'اختر المورد.'; return; }
     if (!(amt > 0)) { err.textContent = 'اكتب مبلغًا أكبر من صفر.'; return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(P.date || '')) { err.textContent = 'اختر تاريخ الدفع.'; return; }
     const x = P.rid ? ((M.pyv || {}).invs || []).find(i => i.id === P.rid) : null;
