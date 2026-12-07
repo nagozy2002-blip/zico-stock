@@ -285,6 +285,17 @@ const API = {
     const r = await rest('items?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
     return (Array.isArray(r) ? r[0] : r).id;
   },
+  /* a unit written on an invoice that the store does not have yet; its size per item is kept in item_unit_conversions */
+  async createUnit(org, name) {
+    const code = 'x-' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
+    const body = { organization_id: org, code, name_ar: String(name).trim(), dimension: 'count', base_factor: 1 };
+    const r = await rest('units?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+    return { id: (Array.isArray(r) ? r[0] : r).id, code, name_ar: body.name_ar, dimension: 'count', base_factor: 1 };
+  },
+  addConv: (org, item, unit, factor) => rest('item_unit_conversions?on_conflict=item_id,unit_id', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ organization_id: org, item_id: item, unit_id: unit, factor_to_base: factor, is_purchase_unit: true })
+  }),
   saveThresholds: (org, br, item, t) => rest('stock_settings?on_conflict=item_id,branch_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ organization_id: org, item_id: item, branch_id: br, target_qty: t.target, low_qty: t.low, critical_qty: t.critical })
@@ -331,6 +342,8 @@ const Queue = {
 };
 
 /* ---------- units an item can be entered in (preview only; the database decides) ---------- */
+/* units made from an invoice ("كرتون") have no fixed size: they mean something only through an item's own conversion */
+const isCustomUnit = u => !!u && /^x-/.test(String(u.code || ''));
 function entryUnits(it) {
   const base = S.units.find(u => u.id === it.unitId);
   const out = [{ id: it.unitId, name: it.unit, f: 1 }]; const seen = new Set([it.unitId]);
@@ -339,8 +352,8 @@ function entryUnits(it) {
     const u = S.units.find(x => x.id === c.unit_id); if (!u) return;
     out.push({ id: u.id, name: u.name_ar, f: num(c.factor_to_base) }); seen.add(u.id);
   });
-  if (base) S.units.forEach(u => {
-    if (seen.has(u.id) || u.dimension !== base.dimension) return;
+  if (base && !isCustomUnit(base)) S.units.forEach(u => {
+    if (seen.has(u.id) || isCustomUnit(u) || u.dimension !== base.dimension) return;
     out.push({ id: u.id, name: u.name_ar, f: num(u.base_factor) / num(base.base_factor) }); seen.add(u.id);
   });
   return out;
@@ -370,6 +383,11 @@ async function loadCore() {
   const c = S.ctx;
   const [perms, whs, units, convs, cats] = await Promise.all([API.permissions(c.orgId), API.warehouses(c.orgId, c.branchId), API.units(c.orgId), API.convs(c.orgId), API.cats(c.orgId)]);
   S.perms = perms; S.whs = whs; S.units = units; S.convs = convs; S.cats = cats;
+}
+/* units and the sizes of units per item change when an invoice brings a new one; the other lists are loaded again by loadLive */
+async function loadUnits() {
+  const c = S.ctx; const [units, convs] = await Promise.all([API.units(c.orgId), API.convs(c.orgId)]);
+  S.units = units; S.convs = convs;
 }
 async function loadLive() {
   const c = S.ctx;
@@ -1460,14 +1478,14 @@ const pnum = v => parseFloat(normNum(v == null ? '' : v)) || 0;
 const lineTotal = L => pnum(L.qty) * pnum(L.price) - pnum(L.disc) + pnum(L.extra);
 const rcTotal = R => sumBy(R.lines, lineTotal);
 function newRc(pre) {
-  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', newSup: '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], inv: {}, note: '', po: (pre && pre.po) || null,
+  M.rc = { rid: uuid(), no: null, supplier: (pre && pre.supplier) || '', newSup: '', newPhone: '', newTerms: '', invoice: '', invDate: today(), wh: S.whs.length === 1 ? S.whs[0].id : '', lines: [], inv: {}, note: '', po: (pre && pre.po) || null,
     prices: {}, paid: '', payMethod: 'cash', printed: null, err: '', busy: false };
   if (pre && pre.lines) M.rc.lines = pre.lines;
   if (!M.rc.lines.length) M.rc.lines.push(rcBlank());
   if (M.rc.supplier) MOD.chg.supSel({ dataset: { base: 'rc' }, value: M.rc.supplier });
 }
 function rcDueText() {
-  const R = M.rc; const s = R && (M.sups || []).find(x => x.id === R.supplier);
+  const R = M.rc; const s = R && (R.supplier === NEWV ? { payment_terms_days: pnum(R.newTerms) } : (M.sups || []).find(x => x.id === R.supplier));
   if (!s || !R.invDate) return '';
   const t = num(s.payment_terms_days) || 0;
   return t > 0 ? 'الاستحقاق بعد ' + t + ' يومًا: ' + addDays(R.invDate, t) : 'الدفع عند الاستلام';
@@ -1478,21 +1496,28 @@ function rcLinesHtml() {
     (canNew ? '<option value="' + NEWV + '"' + (L.item === NEWV ? ' selected' : '') + '>＋ صنف جديد…</option>' : '');
   return R.lines.map((L, i) => {
     const it = L.item && L.item !== NEWV ? itemById(L.item) : null;
-    const us = it ? entryUnits(it) : []; const u = us.find(x => x.id === L.unitId) || us[0];
+    const us = it ? entryUnits(it) : []; const other = !!it && L.unitId === NEWV; const canUnit = can('catalog.manage') && !R.po && !L.poLine;
+    const u = other ? { id: NEWV, name: String(L.uName || '').trim() || 'الوحدة' } : (us.find(x => x.id === L.unitId) || us[0]);
     const b = 'rc.lines.' + i + '.';
-    const fld = (k, lab) => '<div><label class="f" style="margin:0 0 2px;font-size:12px">' + lab + '</label><input class="in" inputmode="decimal" dir="ltr" data-b="' + b + k + '" data-u="lnTotals" value="' + esc(L[k] == null ? '' : L[k]) + '"></div>';
+    const fld = (k, lab) => '<div><label class="f" id="' + (k === 'price' ? 'lp-rc-' + i : '') + '" style="margin:0 0 2px;font-size:12px">' + lab + '</label><input class="in" inputmode="decimal" dir="ltr" data-b="' + b + k + '" data-u="lnTotals" value="' + esc(L[k] == null ? '' : L[k]) + '"></div>';
     return '<div class="panel" data-ln="' + i + '">' +
       (L.hint ? '<div class="muted small">' + esc(L.hint) + '</div>' : (it && L.src && normAr(L.src) !== normAr(it.name) ? '<div class="muted small">في الفاتورة: ' + esc(L.src) + '</div>' : '')) +
       '<div class="row"><select class="in grow" data-b="' + b + 'item" data-ch="rcItem" data-i="' + i + '"' + (L.poLine ? ' disabled' : '') + ' aria-label="الصنف">' + opts(L) + '</select>' +
       '<button class="ic" style="min-width:40px;min-height:40px" data-act="rcDelLine" data-i="' + i + '" aria-label="حذف السطر">✕</button></div>' +
-      (L.item === NEWV ? '<div class="row" style="margin-top:6px"><input class="in" style="flex:2;min-width:0" data-b="' + b + 'newName" placeholder="اسم الصنف الجديد" value="' + esc(L.newName || '') + '"><select class="in" style="flex:1;min-width:0" data-b="' + b + 'newUnit" aria-label="الوحدة">' +
-        '<option value="">الوحدة…</option>' + S.units.map(un => '<option value="' + esc(un.id) + '"' + (L.newUnit === un.id ? ' selected' : '') + '>' + esc(un.name_ar) + '</option>').join('') + '</select></div>' : '') +
-      (us.length ? '<div class="chips" style="margin-top:6px">' + us.map(x => '<button class="pill' + (u && x.id === u.id ? ' on' : '') + '" style="min-height:40px" data-act="lnUnit" data-base="rc" data-i="' + i + '" data-u="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') + '</div>' : '') +
+      (L.item === NEWV ? '<div class="row" style="margin-top:6px"><input class="in" style="flex:3;min-width:0" data-b="' + b + 'newName" placeholder="اسم الصنف الجديد" value="' + esc(L.newName || '') + '"><select class="in" style="flex:2;min-width:0" data-b="' + b + 'newUnit" data-ch="rcNewUnit" data-i="' + i + '" aria-label="الوحدة">' +
+        '<option value="">الوحدة…</option>' + S.units.map(un => '<option value="' + esc(un.id) + '"' + (L.newUnit === un.id ? ' selected' : '') + '>' + esc(un.name_ar) + '</option>').join('') +
+        '<option value="' + NEWV + '"' + (L.newUnit === NEWV ? ' selected' : '') + '>＋ وحدة جديدة…</option></select></div>' +
+        (L.newUnit === NEWV ? '<input class="in" style="margin-top:6px" list="rcUnitNames" data-b="' + b + 'uName" data-ch="rcUName" data-i="' + i + '" placeholder="اسم الوحدة الجديدة، مثل: كرتون" aria-label="اسم الوحدة الجديدة" value="' + esc(L.uName || '') + '">' : '') : '') +
+      (us.length ? '<div class="chips" style="margin-top:6px">' + us.map(x => '<button class="pill' + (u && x.id === u.id ? ' on' : '') + '" style="min-height:40px" data-act="lnUnit" data-base="rc" data-i="' + i + '" data-u="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
+        (canUnit ? '<button class="pill' + (other ? ' on' : '') + '" style="min-height:40px" data-act="lnUnit" data-base="rc" data-i="' + i + '" data-u="' + NEWV + '">＋ وحدة أخرى</button>' : '') + '</div>' : '') +
+      (other ? '<div class="row" style="margin-top:6px;align-items:center"><span class="muted">١</span><input class="in" style="flex:2;min-width:0" list="rcUnitNames" data-b="' + b + 'uName" data-u="rcUNameLive" data-ch="rcUName" data-i="' + i + '" placeholder="اسم الوحدة، مثل: كرتون" aria-label="اسم الوحدة" value="' + esc(L.uName || '') + '">' +
+        '<span class="muted">=</span><input class="in" style="flex:1;min-width:0" inputmode="decimal" dir="ltr" data-b="' + b + 'uFactor" data-u="lnTotals" placeholder="كم؟" aria-label="كم تساوي من وحدة الصنف" value="' + esc(L.uFactor == null ? '' : L.uFactor) + '"><span class="muted">' + esc(it.unit) + '</span></div>' +
+        (L.unitNote ? '<div class="muted small">' + esc(L.unitNote) + '</div>' : '') + '<div class="muted small" id="lu-rc-' + i + '"></div>' : '') +
       (L.check ? '<div class="warn">' + esc(L.unitNote || 'راجع الوحدة.') + ' <button class="btn sm out" data-act="lnOk" data-i="' + i + '">الوحدة صحيحة</button></div>' : '') +
       '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">' + fld('qty', 'الكمية') + fld('price', 'سعر ' + (u ? u.name : 'الوحدة')) + fld('disc', 'خصم') + fld('extra', 'مصاريف') + '</div>' +
       '<div class="muted num" id="lt-rc-' + i + '"></div><div class="small" id="lh-rc-' + i + '"></div>' +
       (L.note ? '<div class="warn">' + esc(L.note) + '</div>' : '') + '</div>';
-  }).join('');
+  }).join('') + '<datalist id="rcUnitNames">' + S.units.map(un => '<option value="' + esc(un.name_ar) + '"></option>').join('') + '</datalist>';
 }
 function rcInfoHtml(R) {
   const I = R.inv || {}; let h = '';
@@ -1516,7 +1541,9 @@ function rcHtml() {
   h += '<label class="f">المورد</label><select class="in" data-b="rc.supplier" data-ch="supSel" data-base="rc"' + (R.po ? ' disabled' : '') + '><option value="">اختر المورد</option>' +
     sups.map(s => '<option value="' + esc(s.id) + '"' + (R.supplier === s.id ? ' selected' : '') + '>' + esc(s.name_ar) + '</option>').join('') +
     (can('purchasing.manage') && !R.po ? '<option value="' + NEWV + '"' + (R.supplier === NEWV ? ' selected' : '') + '>＋ مورد جديد…</option>' : '') + '</select>' +
-    '<div id="rcNewSup" style="display:' + (R.supplier === NEWV ? 'block' : 'none') + ';margin-top:6px"><input class="in" data-b="rc.newSup" placeholder="اسم المورد الجديد" value="' + esc(R.newSup) + '"></div>' +
+    '<div id="rcNewSup" style="display:' + (R.supplier === NEWV ? 'block' : 'none') + ';margin-top:6px"><input class="in" data-b="rc.newSup" placeholder="اسم المورد الجديد" aria-label="اسم المورد الجديد" value="' + esc(R.newSup) + '">' +
+      '<div class="row" style="margin-top:6px"><input class="in grow" inputmode="tel" dir="ltr" data-b="rc.newPhone" placeholder="الهاتف (اختياري)" aria-label="هاتف المورد" value="' + esc(R.newPhone) + '"><input class="in grow" inputmode="numeric" dir="ltr" data-b="rc.newTerms" data-u="rcDue" placeholder="أيام السداد (اختياري)" aria-label="أيام السداد" value="' + esc(R.newTerms) + '"></div>' +
+      '<div class="muted small">سيُحفظ في الموردين عند حفظ الفاتورة، ويمكن تعديله بعدها.</div></div>' +
     '<div class="muted small" id="rcdue">' + esc(rcDueText()) + '</div>';
   if (S.whs.length !== 1) h += '<label class="f">المخزن</label>' + selectHtml('rc.wh', R.wh, S.whs, 'اختر المخزن');
   if (can('payables.manage') && !R.po) h += '<div class="row"><div class="grow"><label class="f">المدفوع عند الاستلام</label><input class="in" inputmode="decimal" dir="ltr" data-b="rc.paid" data-u="lnTotals" value="' + esc(R.paid) + '"></div>' +
@@ -1545,6 +1572,10 @@ MOD.upd.lnTotals = () => {
     B.lines.forEach((L, i) => {
       const pr = parseFloat(normNum(L.price)); const t = lineTotal(L); tot += t;
       const el = $('#lt-' + base + '-' + i); if (el) el.textContent = t ? 'إجمالي السطر: ' + money(t) : '';
+      if (base === 'rc') {
+        const un = $('#lu-rc-' + i); const it0 = L.item && L.item !== NEWV ? itemById(L.item) : null;
+        if (un && it0) { const f = pnum(L.uFactor), qn = pnum(L.qty); un.textContent = f > 0 && qn > 0 ? 'يدخل المخزن ' + fmtQty(qn * f) + ' ' + it0.unit + (t > 0 ? ' · تكلفة ' + it0.unit + ' ' + money(t / (qn * f)) : '') : ''; }
+      }
       const hn = $('#lh-' + base + '-' + i); if (hn) {
         const p = B.prices && B.prices[L.item]; hn.textContent = ''; hn.style.color = '';
         if (p && p.unitId === L.unitId && p.price > 0) {
@@ -1578,8 +1609,25 @@ MOD.chg.rcItem = t => {
   const R = M.rc; const L = R.lines[parseInt(t.dataset.i, 10)]; if (!L) return;
   if (L.item && L.item !== NEWV) {
     const it = itemById(L.item); const p = R.prices && R.prices[it.id];
-    L.unitId = p ? p.unitId : it.unitId; if (!String(L.price || '').trim() && p) L.price = String(p.price); L.check = false; L.unitNote = ''; L.note = '';
-  } else L.unitId = '';
+    L.unitId = p ? p.unitId : it.unitId; if (!String(L.price || '').trim() && p) L.price = String(p.price); L.check = false; L.unitNote = ''; L.note = ''; L.uName = ''; L.uFactor = '';
+    const w = L.raw && L.raw.unitRaw;
+    if (w) { const u = invUnit(it, w); if (u) L.unitId = u.id; else if (can('catalog.manage') && !R.po) { L.unitId = NEWV; L.uName = w; L.unitNote = invUnitNote(w, it); } }
+  } else { L.unitId = ''; if (L.item === NEWV && L.raw && L.raw.unitRaw && !L.newUnit) invNewUnit(L, L.raw.unitRaw); }
+  rcLinesRedraw();
+};
+/* a unit name typed on a line: a unit this item already has is used as it is; one the store has is reused; otherwise it is made when the invoice is saved */
+MOD.chg.rcUName = t => {
+  const L = M.rc.lines[parseInt(t.dataset.i, 10)]; if (!L) return;
+  let hit = false;
+  if (L.item === NEWV) { const id = invUnitId(L.uName); if (id) { L.newUnit = id; L.uName = ''; hit = true; } }
+  else { const it = itemById(L.item); const u = it && invUnit(it, L.uName); if (u) { L.unitId = u.id; L.uName = ''; L.uFactor = ''; L.unitNote = ''; L.check = false; hit = true; } }
+  if (hit) rcLinesRedraw();   /* the lines are drawn again only when the unit changed: drawing them under a finger that is moving to the next box would drop it */
+};
+/* the price label follows the unit name while it is typed */
+MOD.upd.rcUNameLive = t => { const el = $('#lp-rc-' + t.dataset.i); if (el) el.textContent = 'سعر ' + (String(t.value).trim() || 'الوحدة'); };
+MOD.chg.rcNewUnit = t => {
+  const L = M.rc.lines[parseInt(t.dataset.i, 10)]; if (!L) return;
+  if (L.newUnit === NEWV && !String(L.uName || '').trim() && L.raw && L.raw.unitRaw) L.uName = L.raw.unitRaw;
   rcLinesRedraw();
 };
 Object.assign(MOD.acts, {
@@ -1591,7 +1639,8 @@ Object.assign(MOD.acts, {
     closeSheet(); render();
   },
   lnDel(el) { M[el.dataset.base].lines.splice(parseInt(el.dataset.i, 10), 1); render(); },
-  lnUnit(el) { const L = M[el.dataset.base].lines[parseInt(el.dataset.i, 10)]; L.unitId = el.dataset.u; L.check = false; L.unitNote = ''; if (el.dataset.base === 'rc') rcLinesRedraw(); else render(); },
+  lnUnit(el) { const L = M[el.dataset.base].lines[parseInt(el.dataset.i, 10)]; L.unitId = el.dataset.u; L.check = false; L.unitNote = '';
+    if (L.unitId === NEWV && !String(L.uName || '').trim()) L.uName = (L.raw && L.raw.unitRaw) || ''; if (el.dataset.base === 'rc') rcLinesRedraw(); else render(); },
   rcAddLine() { M.rc.lines.push(rcBlank()); rcLinesRedraw(); },
   rcDelLine(el) { M.rc.lines.splice(parseInt(el.dataset.i, 10), 1); if (!M.rc.lines.length) M.rc.lines.push(rcBlank()); rcLinesRedraw(); },
   rcNew() { if (!can('stock.receive')) return; newRc(null); rcSheet(); },
@@ -1627,7 +1676,10 @@ MOD.routes.receive = r => {
 };
 function rcValidate() {
   const R = M.rc;
-  if (R.supplier === NEWV) { if (!String(R.newSup || '').trim()) return 'اكتب اسم المورد الجديد.'; } else if (!R.supplier) return 'اختر المورد.';
+  if (R.supplier === NEWV) {
+    if (!String(R.newSup || '').trim()) return 'اكتب اسم المورد الجديد.';
+    if (String(R.newTerms || '').trim() && !(parseInt(normNum(R.newTerms), 10) >= 0)) return 'أيام السداد غير صالحة.';
+  } else if (!R.supplier) return 'اختر المورد.';
   if (!R.wh) return 'اختر المخزن.';
   const ls = R.lines.filter(x => !rcIsBlank(x));
   if (R.unm && R.unm.length) return 'بعض الأصناف المقروءة لم تُطابَق مع أصنافك. اختر الصنف لها أو تجاهل السطر.';
@@ -1635,8 +1687,16 @@ function rcValidate() {
   for (const L of ls) {
     if (!L.item) return 'اختر الصنف في كل سطر.';
     const isNew = L.item === NEWV; const it = isNew ? null : itemById(L.item); const nm = isNew ? String(L.newName || '').trim() : (it ? it.name : '');
-    if (isNew) { if (!nm) return 'اكتب اسم الصنف الجديد.'; if (!L.newUnit) return 'اختر وحدة الصنف الجديد: ' + nm; if (!can('catalog.manage')) return 'لا تملك صلاحية إضافة أصناف. اختر صنفًا من القائمة.'; }
-    else if (L.check) return 'راجع وحدة الصنف: ' + nm + ' (اضغط الوحدة الصحيحة).';
+    if (isNew) {
+      if (!nm) return 'اكتب اسم الصنف الجديد.'; if (!L.newUnit) return 'اختر وحدة الصنف الجديد: ' + nm;
+      if (L.newUnit === NEWV && !String(L.uName || '').trim()) return 'اكتب اسم الوحدة الجديدة للصنف: ' + nm;
+      if (!can('catalog.manage')) return 'لا تملك صلاحية إضافة أصناف. اختر صنفًا من القائمة.';
+    } else if (L.unitId === NEWV) {
+      const w = String(L.uName || '').trim();
+      if (!can('catalog.manage')) return 'لا تملك صلاحية إضافة وحدات. اختر وحدة من وحدات الصنف: ' + nm;
+      if (!w) return 'اكتب اسم الوحدة للصنف: ' + nm;
+      if (!invUnit(it, w) && !(pnum(L.uFactor) > 0)) return 'اكتب كم تساوي «' + w + '» من ' + it.unit + ' للصنف: ' + nm;
+    } else if (L.check) return 'راجع وحدة الصنف: ' + nm + ' (اضغط الوحدة الصحيحة).';
     if (!(parseFloat(normNum(L.qty)) > 0)) return 'أدخل كمية أكبر من صفر للصنف: ' + nm;
     const raw = normNum(L.price); if (raw === '' || isNaN(parseFloat(raw)) || parseFloat(raw) < 0) return 'أدخل سعر الصنف: ' + nm;
     if (lineTotal(L) < 0) return 'الخصم أكبر من قيمة السطر: ' + nm;
@@ -1659,6 +1719,26 @@ async function refreshPoStatus(poId) {
   const st = done ? 'received' : (any ? 'partially_received' : d.po.status);
   if (st !== d.po.status) await rest('purchase_orders?id=eq.' + q(poId) + '&' + orgQ(), patchBody({ status: st }));
 }
+/* new items, new units and the size of a unit for an item are made before the receipt, so the receipt and every later entry can use them.
+   Each step is safe to repeat: the line points at what was made, and a unit is looked up by its name before one is made. */
+async function rcMakeCatalog(R) {
+  let made = false; const ids = {};
+  const unitFor = async name => {
+    const n = invNorm(name); if (ids[n]) return ids[n];
+    let u = S.units.find(x => invNorm(x.name_ar) === n); const a = u ? '' : invUnitId(name); if (a) u = S.units.find(x => x.id === a);
+    if (!u) { u = await API.createUnit(S.ctx.orgId, String(name).trim()); S.units.push(u); made = true; }
+    return (ids[n] = u.id);
+  };
+  for (const L of R.lines) if (L.item === NEWV && L.newUnit === NEWV) { L.newUnit = await unitFor(L.uName); L.uName = ''; }
+  for (const L of R.lines) if (L.item === NEWV) { L.item = await API.createItem(S.ctx.orgId, { name: L.newName, unitId: L.newUnit, code: '', catId: '' }); L.unitId = L.newUnit; L.newName = ''; L.newUnit = ''; made = true; }
+  for (const L of R.lines) if (L.unitId === NEWV) {
+    const it = itemById(L.item); const w = String(L.uName || '').trim(); const ex = it ? invUnit(it, w) : null;
+    if (ex) { L.unitId = ex.id; L.uF = ex.f; L.uFor = ex.id; }
+    else { const f = pnum(L.uFactor); const sid = await unitFor(w); await API.addConv(S.ctx.orgId, it.id, sid, f); L.unitId = sid; L.uF = f; L.uFor = sid; made = true; }
+    L.uName = ''; L.uFactor = '';
+  }
+  return made;
+}
 MOD.acts.rcSave = async function (el) {
   const R = M.rc; if (!R || R.busy) return;
   const bad = rcValidate(); const e = $('#rcerr');
@@ -1667,10 +1747,14 @@ MOD.acts.rcSave = async function (el) {
   try {
     /* a new supplier and new items are created first; the sheet then points at them, so a retry cannot create them twice */
     let made = false;
-    if (R.supplier === NEWV) { R.supplier = await PAPI.saveSupplier(null, { name: R.newSup, contact: '', phone: '', email: '', address: '', notes: '', terms: '', lead: '' }); R.newSup = ''; M.sups = await PAPI.suppliers(); made = true; }
+    if (R.supplier === NEWV) {
+      const nn = v => normAr(v).replace(/\s+/g, ' ').trim(); const same = (M.sups || []).find(x => nn(x.name_ar) === nn(R.newSup));
+      R.supplier = same ? same.id : await PAPI.saveSupplier(null, { name: R.newSup, contact: '', phone: R.newPhone || '', email: '', address: '', notes: '', terms: R.newTerms || '', lead: '' });
+      R.newSup = ''; M.sups = await PAPI.suppliers(); made = true;
+    }
     R.lines = R.lines.filter(x => !rcIsBlank(x));
-    for (const L of R.lines) if (L.item === NEWV) { L.item = await API.createItem(S.ctx.orgId, { name: L.newName, unitId: L.newUnit, code: '', catId: '' }); L.unitId = L.newUnit; L.newName = ''; L.newUnit = ''; made = true; }
-    if (made) await refresh(true);
+    if (await rcMakeCatalog(R)) made = true;
+    if (made) { await loadUnits(); await refresh(true); }
     if (!R.no) R.no = await rpc('next_doc_no', { p_org: S.ctx.orgId, p_prefix: 'GRN' });
     const rec = { id: R.rid, organization_id: S.ctx.orgId, branch_id: S.ctx.branchId, warehouse_id: R.wh, supplier_id: R.supplier, po_id: R.po || null, receipt_no: R.no,
       invoice_no: R.invoice.trim() || null, invoice_date: R.invDate || null, status: 'draft', notes: R.note.trim() || null, created_by: S.session.user.id };
@@ -1678,7 +1762,7 @@ MOD.acts.rcSave = async function (el) {
     await rest('goods_receipts?on_conflict=id', postBody(rec, 'resolution=merge-duplicates,return=minimal'));
     /* discount and extras are part of what the goods cost: the stored unit price is the line total divided by the quantity */
     const db = R.lines.map((L, i) => { const it = itemById(L.item); const qn = parseFloat(normNum(L.qty)); const uid = L.unitId || (it && it.unitId);
-      return { organization_id: S.ctx.orgId, receipt_id: R.rid, line_no: i + 1, po_line_id: L.poLine || null, item_id: L.item, received_qty: qn, unit_id: uid, unit_factor: unitFactor(it, uid), unit_price: Math.round(lineTotal(L) / qn * 10000) / 10000 }; });
+      return { organization_id: S.ctx.orgId, receipt_id: R.rid, line_no: i + 1, po_line_id: L.poLine || null, item_id: L.item, received_qty: qn, unit_id: uid, unit_factor: L.uFor === uid && L.uF > 0 ? L.uF : unitFactor(it, uid), unit_price: Math.round(lineTotal(L) / qn * 10000) / 10000 }; });
     await rest('goods_receipt_lines?on_conflict=receipt_id,line_no', postBody(db, 'resolution=merge-duplicates,return=minimal'));
     const st = await postReceipt(rec, db);
     if (st === 'posted') await invCommit(rec.id, rec.import_job_id, rec.supplier_id);
@@ -2254,10 +2338,17 @@ function invUnitId(raw) {
   const u = S.units.find(x => invNorm(x.name_ar) === n) || S.units.find(x => { const code = String(x.code || '').toLowerCase(); return code && ((INV_ALIAS[code] || []).includes(n) || invNorm(code) === n); });
   return u ? u.id : '';
 }
+/* the unit word of the invoice for a line of a new item: a unit the store has, or a new unit made when the invoice is saved */
+function invNewUnit(L, w) {
+  L.newUnit = invUnitId(w); L.uName = '';
+  if (!L.newUnit && String(w || '').trim() && can('catalog.manage')) { L.newUnit = NEWV; L.uName = String(w).trim(); }
+}
+const invUnitNote = (w, it) => 'الوحدة «' + w + '» من الفاتورة. اكتب كم تساوي من ' + it.unit + '، وتُحفظ لهذا الصنف.';
 /* an invoice line with no item in the store: a line for a new item, name and unit as written on the invoice */
 function invNewLine(row) {
-  const L = { item: NEWV, unitId: '', newName: row.desc, newUnit: invUnitId(row.unitRaw), qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', src: row.desc, fromInv: true, raw: row };
-  const notes = ['صنف جديد: ' + (row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '».' : 'اختر وحدته.')];
+  const L = { item: NEWV, unitId: '', newName: row.desc, newUnit: '', uName: '', qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', src: row.desc, fromInv: true, raw: row };
+  invNewUnit(L, row.unitRaw);
+  const notes = ['صنف جديد: ' + (row.unitRaw ? (L.newUnit === NEWV ? 'الوحدة «' + row.unitRaw + '» من الفاتورة، وستُحفظ كوحدة جديدة.' : 'الوحدة في الفاتورة «' + row.unitRaw + '».') : 'اختر وحدته.')];
   if (!(row.qty > 0)) notes.push('الكمية غير واضحة.');
   if (row.price == null || !(row.price >= 0)) notes.push('السعر غير واضح.');
   L.hint = notes.join(' ');
@@ -2266,9 +2357,10 @@ function invNewLine(row) {
 
 /* one invoice line -> one receipt line for a chosen item */
 function invLine(row, it) {
-  const u = invUnit(it, row.unitRaw);
-  const L = { item: it.id, unitId: u ? u.id : it.unitId, qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', check: !u, unitNote: '', note: '', src: row.desc, fromInv: true, raw: row };
-  if (!u) L.unitNote = row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '» ليست من وحدات هذا الصنف. اضغط الوحدة الصحيحة.' : 'لم تُذكر وحدة في الفاتورة. اضغط الوحدة الصحيحة.';
+  const u = invUnit(it, row.unitRaw); const other = !u && !!row.unitRaw && can('catalog.manage');
+  const L = { item: it.id, unitId: u ? u.id : (other ? NEWV : it.unitId), uName: other ? row.unitRaw : '', uFactor: '', qty: row.qty > 0 ? String(invRound(row.qty)) : '', price: row.price != null && row.price >= 0 ? String(invRound(row.price)) : '', disc: '', extra: '', check: !u && !other, unitNote: '', note: '', src: row.desc, fromInv: true, raw: row };
+  if (other) L.unitNote = invUnitNote(row.unitRaw, it);
+  else if (!u) L.unitNote = row.unitRaw ? 'الوحدة في الفاتورة «' + row.unitRaw + '» ليست من وحدات هذا الصنف. اضغط الوحدة الصحيحة.' : 'لم تُذكر وحدة في الفاتورة. اضغط الوحدة الصحيحة.';
   const notes = [];
   if (!(row.qty > 0)) notes.push('الكمية غير واضحة.');
   if (row.price == null || !(row.price >= 0)) notes.push('السعر غير واضح.');
@@ -2290,9 +2382,12 @@ function invApply(R, inv, cat, sups) {
   const sn = Number.isInteger(inv.supplier_no) ? sups[inv.supplier_no - 1] : null;
   const sup = sn || (inv.supplier_name ? invUniq(inv.supplier_name, activeSups(), s => s.name_ar) : null);
   if (sup) {
-    if (!R.supplier) R.supplier = sup.id;
+    if (!R.supplier || (R.supplier === NEWV && !String(R.newSup || '').trim())) R.supplier = sup.id;
     else if (R.supplier !== sup.id) warn.push('المورد في الفاتورة «' + (inv.supplier_name || sup.name_ar) + '» يختلف عن المورد المختار. تأكد أنها فاتورة هذا المورد.');
-  } else if (inv.supplier_name && !R.supplier) warn.push('المورد في الفاتورة «' + inv.supplier_name + '» غير موجود في قائمة الموردين. اختره من القائمة، أو أضفه من قسم الموردين أولًا.');
+  } else if (inv.supplier_name && !R.supplier) {
+    if (can('purchasing.manage') && !R.po) { R.supplier = NEWV; R.newSup = String(inv.supplier_name).trim(); warn.push('المورد «' + R.newSup + '» غير موجود في الموردين. سيُضاف كمورد جديد عند الحفظ، عدّل الاسم إن لزم، أو اختر موردًا من القائمة.'); }
+    else warn.push('المورد في الفاتورة «' + inv.supplier_name + '» غير موجود في قائمة الموردين. اختره من القائمة، أو اطلب من المسؤول إضافته.');
+  } else if (inv.supplier_name && R.supplier === NEWV && !String(R.newSup || '').trim()) R.newSup = String(inv.supplier_name).trim();
   if (inv.invoice_no && !R.invoice) R.invoice = String(inv.invoice_no).trim();
   if (inv.invoice_date && /^\d{4}-\d{2}-\d{2}$/.test(inv.invoice_date) && inv.invoice_date <= today()) R.invDate = inv.invoice_date;
   const lines = [], unm = [], fresh = [];
